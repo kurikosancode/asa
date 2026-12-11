@@ -1,0 +1,141 @@
+package com.asa.alarm.challenge
+
+import com.asa.alarm.data.ChallengeType
+import kotlin.random.Random
+
+data class JaWord(val kana: String, val romaji: String, val meaning: String)
+
+data class Challenge(
+    val type: ChallengeType,
+    val prompt: String = "",
+    val answer: String = "",
+    val hint: String = "",
+    val holdSeconds: Int = 5,
+    val shakeCount: Int = 10,
+    val jaQuestions: List<JaWord> = emptyList()
+)
+
+val JA_N5 = listOf(
+    JaWord("あさ", "asa", "morning"),
+    JaWord("ひる", "hiru", "noon"),
+    JaWord("よる", "yoru", "night"),
+    JaWord("ねこ", "neko", "cat"),
+    JaWord("いぬ", "inu", "dog"),
+    JaWord("みず", "mizu", "water"),
+    JaWord("ごはん", "gohan", "rice / meal"),
+    JaWord("がっこう", "gakkou", "school"),
+    JaWord("せんせい", "sensei", "teacher"),
+    JaWord("ともだち", "tomodachi", "friend"),
+    JaWord("いえ", "ie", "house"),
+    JaWord("やま", "yama", "mountain"),
+    JaWord("かわ", "kawa", "river"),
+    JaWord("そら", "sora", "sky"),
+    JaWord("うみ", "umi", "sea"),
+    JaWord("さくら", "sakura", "cherry blossom"),
+    JaWord("でんしゃ", "densha", "train"),
+    JaWord("えき", "eki", "station"),
+    JaWord("ほん", "hon", "book"),
+    JaWord("かさ", "kasa", "umbrella"),
+    JaWord("あめ", "ame", "rain"),
+    JaWord("ゆき", "yuki", "snow"),
+    JaWord("はな", "hana", "flower"),
+    JaWord("とり", "tori", "bird"),
+    JaWord("さかな", "sakana", "fish"),
+    JaWord("りんご", "ringo", "apple"),
+    JaWord("おちゃ", "ocha", "tea"),
+    JaWord("すし", "sushi", "sushi"),
+    JaWord("たべる", "taberu", "to eat"),
+    JaWord("のむ", "nomu", "to drink"),
+    JaWord("いく", "iku", "to go"),
+    JaWord("みる", "miru", "to see"),
+    JaWord("きく", "kiku", "to listen"),
+    JaWord("はなす", "hanasu", "to speak"),
+    JaWord("ねる", "neru", "to sleep"),
+    JaWord("おきる", "okiru", "to wake up"),
+    JaWord("はしる", "hashiru", "to run"),
+    JaWord("かく", "kaku", "to write"),
+    JaWord("よむ", "yomu", "to read")
+)
+
+val JA_N4 = listOf(
+    JaWord("でんわ", "denwa", "phone"),
+    JaWord("じかん", "jikan", "time"),
+    JaWord("しごと", "shigoto", "work"),
+    JaWord("かぞく", "kazoku", "family"),
+    JaWord("せんしゅう", "senshuu", "last week"),
+    JaWord("らいげつ", "raigetsu", "next month"),
+    JaWord("びょういん", "byouin", "hospital"),
+    JaWord("ぎんこう", "ginkou", "bank"),
+    JaWord("ゆうびんきょく", "yuubinkyoku", "post office"),
+    JaWord("でぐち", "deguchi", "exit"),
+    JaWord("いりぐち", "iriguchi", "entrance"),
+    JaWord("つぎ", "tsugi", "next"),
+    JaWord("おいしい", "oishii", "delicious"),
+    JaWord("たのしい", "tanoshii", "fun"),
+    JaWord("むずかしい", "muzukashii", "difficult"),
+    JaWord("かんたん", "kantan", "easy"),
+    JaWord("しずか", "shizuka", "quiet"),
+    JaWord("にぎやか", "nigiyaka", "lively"),
+    JaWord("きれい", "kirei", "pretty / clean"),
+    JaWord("あたらしい", "atarashii", "new"),
+    JaWord("ふるい", "furui", "old"),
+    JaWord("おおきい", "ookii", "big"),
+    JaWord("ちいさい", "chiisai", "small"),
+    JaWord("はやい", "hayai", "fast / early"),
+    JaWord("おそい", "osoi", "slow / late"),
+    JaWord("りょうり", "ryouri", "cooking"),
+    JaWord("りょこう", "ryokou", "travel"),
+    JaWord("しゃしん", "shashin", "photo"),
+    JaWord("おんがく", "ongaku", "music"),
+    JaWord("えいが", "eiga", "movie")
+)
+
+private val PHRASES = listOf(
+    "i am awake now",
+    "rise and shine",
+    "the sun is up",
+    "coffee first then everything",
+    "today is going to be a good day",
+    "wake up buttercup",
+    "the early bird catches the worm",
+    "one two three four five",
+    "no more sleeping in",
+    "time to get moving"
+)
+
+fun generateChallenge(
+    types: List<ChallengeType>,
+    snoozeCount: Int,
+    japaneseLevel: String = "N5",
+    japaneseQuestions: Int = 1
+): Challenge {
+    val type = if (types.isEmpty()) ChallengeType.PHRASE else types.random()
+    val level = snoozeCount + 1
+    return when (type) {
+        ChallengeType.PHRASE -> {
+            val words = PHRASES.random().split(" ")
+            val count = (3 + level * 2).coerceAtMost(words.size)
+            val phrase = words.take(count).joinToString(" ")
+            Challenge(type = type, prompt = phrase, answer = phrase)
+        }
+        ChallengeType.MATH -> {
+            val a = Random.nextInt(3, 7 + level * 2)
+            val b = Random.nextInt(3, 7 + level * 2)
+            val c = Random.nextInt(2, 15 + level * 5)
+            Challenge(type = type, prompt = "$a × $b + $c = ?", answer = (a * b + c).toString())
+        }
+        ChallengeType.HOLD -> Challenge(type = type, holdSeconds = 4 + level * 3)
+        ChallengeType.SHAKE -> Challenge(type = type, shakeCount = 8 + level * 4)
+        ChallengeType.JAPANESE -> {
+            val pool = if (japaneseLevel == "N4") JA_N4 else JA_N5
+            val questions = List(japaneseQuestions.coerceIn(1, 5)) { pool.random() }
+            Challenge(type = type, jaQuestions = questions)
+        }
+    }
+}
+
+fun normalizeRomaji(text: String): String {
+    var s = text.lowercase().trim().replace(" ", "")
+    s = s.replace("kk", "k").replace("tt", "t").replace("pp", "p").replace("ss", "s")
+    return s
+}

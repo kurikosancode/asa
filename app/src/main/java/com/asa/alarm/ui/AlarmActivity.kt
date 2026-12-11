@@ -1,0 +1,424 @@
+package com.asa.alarm.ui
+
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.asa.alarm.alarm.AlarmReceiver
+import com.asa.alarm.alarm.AlarmService
+import com.asa.alarm.challenge.Challenge
+import com.asa.alarm.challenge.JaWord
+import com.asa.alarm.challenge.generateChallenge
+import com.asa.alarm.challenge.normalizeRomaji
+import com.asa.alarm.data.ChallengeType
+import com.asa.alarm.data.RepoHolder
+import com.asa.alarm.data.timeText
+import kotlinx.coroutines.delay
+import java.time.LocalTime
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+class AlarmActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (keyguard?.isKeyguardLocked == true) {
+            keyguard.requestDismissKeyguard(this, null)
+        }
+        val label = intent.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty()
+        val snoozeCount = intent.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, 0)
+        setContent {
+            AsaTheme(dark = true) {
+                AlarmScreen(
+                    label = label,
+                    snoozeCount = snoozeCount,
+                    onSnooze = {
+                        snooze()
+                        finish()
+                    },
+                    onDismiss = { type ->
+                        RepoHolder.repo.recordDismiss(type)
+                        dismiss()
+                        finish()
+                    }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        recreate()
+    }
+
+    private fun snooze() {
+        startService(
+            Intent(this, AlarmService::class.java)
+                .setAction(AlarmService.ACTION_SNOOZE)
+                .putExtra(AlarmReceiver.EXTRA_ID, intent.getStringExtra(AlarmReceiver.EXTRA_ID).orEmpty())
+                .putExtra(AlarmReceiver.EXTRA_LABEL, intent.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty())
+                .putExtra(
+                    AlarmReceiver.EXTRA_SNOOZE_COUNT,
+                    intent.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, 0) + 1
+                )
+        )
+    }
+
+    private fun dismiss() {
+        startService(Intent(this, AlarmService::class.java).setAction(AlarmService.ACTION_STOP))
+    }
+
+    companion object {
+        fun intent(context: Context, entryId: String, label: String, snoozeCount: Int): Intent =
+            Intent(context, AlarmActivity::class.java)
+                .putExtra(AlarmReceiver.EXTRA_ID, entryId)
+                .putExtra(AlarmReceiver.EXTRA_LABEL, label)
+                .putExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, snoozeCount)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+}
+
+@Composable
+fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: () -> Unit, onDismiss: (ChallengeType) -> Unit) {
+    val settings = RepoHolder.repo.state.collectAsStateWithLifecycle().value.settings
+    val challenge = remember(snoozeCount) {
+        generateChallenge(settings.challenges, snoozeCount, settings.japaneseLevel, settings.japaneseQuestions)
+    }
+    var time by remember { mutableStateOf(LocalTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            time = LocalTime.now()
+            delay(1000)
+        }
+    }
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF1B1E23), Color(0xFF0C0E10)))
+        )
+    ) {
+        Column(
+            Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(24.dp))
+            Text(
+                timeText(time.hour, time.minute),
+                fontSize = 64.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text(
+                if (label.isNotBlank()) label else "Alarm",
+                fontSize = 20.sp,
+                color = Color.White.copy(alpha = 0.7f)
+            )
+            if (snoozeCount > 0) {
+                Spacer(Modifier.height(4.dp))
+                Text("Snoozed $snoozeCount time(s)", color = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.height(32.dp))
+            Text("To dismiss, complete this:", color = Color.White.copy(alpha = 0.6f))
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                ChallengeContent(challenge, onSolved = { onDismiss(challenge.type) })
+            }
+            OutlinedButton(
+                onClick = onSnooze,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+            ) { Text("Snooze ${settings.snoozeMinutes} min") }
+        }
+    }
+}
+
+@Composable
+private fun ChallengeContent(challenge: Challenge, onSolved: () -> Unit) {
+    when (challenge.type) {
+        ChallengeType.PHRASE -> TextChallenge(
+            prompt = challenge.prompt,
+            hint = "Type it exactly",
+            check = { it.trim().equals(challenge.answer, ignoreCase = true) },
+            onSolved = onSolved
+        )
+        ChallengeType.MATH -> TextChallenge(
+            prompt = challenge.prompt,
+            hint = "Type the result",
+            check = { it.trim() == challenge.answer },
+            onSolved = onSolved,
+            numeric = true
+        )
+        ChallengeType.JAPANESE -> JapaneseChallenge(challenge.jaQuestions, onSolved)
+        ChallengeType.HOLD -> HoldChallenge(challenge.holdSeconds, onSolved)
+        ChallengeType.SHAKE -> ShakeChallenge(challenge.shakeCount, onSolved)
+    }
+}
+
+@Composable
+private fun JapaneseChallenge(questions: List<JaWord>, onSolved: () -> Unit) {
+    var index by remember { mutableIntStateOf(0) }
+    var input by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    val question = questions.getOrNull(index) ?: return onSolved()
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        if (questions.size > 1) {
+            Text(
+                "${index + 1} / ${questions.size}",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        Text(
+            question.kana,
+            fontSize = 44.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(4.dp))
+        Text("${question.meaning} · type the romaji", color = Color.White.copy(alpha = 0.55f))
+        Spacer(Modifier.height(20.dp))
+        OutlinedTextField(
+            value = input,
+            onValueChange = {
+                input = it
+                error = false
+            },
+            singleLine = true,
+            isError = error,
+            modifier = Modifier.fillMaxWidth(0.85f),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+                cursorColor = MaterialTheme.colorScheme.primary
+            )
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                if (normalizeRomaji(input) == normalizeRomaji(question.romaji)) {
+                    if (index == questions.lastIndex) {
+                        onSolved()
+                    } else {
+                        index++
+                        input = ""
+                        error = false
+                    }
+                } else {
+                    error = true
+                }
+            }
+        ) { Text(if (index == questions.lastIndex) "Unlock" else "Next") }
+        if (error) {
+            Spacer(Modifier.height(8.dp))
+            Text("Not quite - try again", color = Color(0xFFFF6B6B))
+        }
+    }
+}
+
+@Composable
+private fun TextChallenge(
+    prompt: String,
+    hint: String,
+    check: (String) -> Boolean,
+    onSolved: () -> Unit,
+    numeric: Boolean = false
+) {
+    var input by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            prompt,
+            fontSize = 32.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(hint, color = Color.White.copy(alpha = 0.55f))
+        Spacer(Modifier.height(20.dp))
+        OutlinedTextField(
+            value = input,
+            onValueChange = {
+                input = it
+                error = false
+            },
+            singleLine = true,
+            isError = error,
+            keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
+            modifier = Modifier.fillMaxWidth(0.85f),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+                cursorColor = MaterialTheme.colorScheme.primary
+            )
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = { if (check(input)) onSolved() else error = true }) { Text("Unlock") }
+        if (error) {
+            Spacer(Modifier.height(8.dp))
+            Text("Not quite - try again", color = Color(0xFFFF6B6B))
+        }
+    }
+}
+
+@Composable
+private fun HoldChallenge(seconds: Int, onSolved: () -> Unit) {
+    var holding by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(holding) {
+        if (!holding) {
+            progress = 0f
+            return@LaunchedEffect
+        }
+        val step = 100L
+        val inc = step / 1000f / seconds
+        while (progress < 1f) {
+            delay(step)
+            progress = (progress + inc).coerceAtMost(1f)
+        }
+        onSolved()
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Hold the button for $seconds seconds", color = Color.White)
+        Spacer(Modifier.height(20.dp))
+        Box(
+            Modifier
+                .size(130.dp)
+                .clip(CircleShape)
+                .background(
+                    if (holding) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                )
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown()
+                        holding = true
+                        waitForUpOrCancellation()
+                        holding = false
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("HOLD", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        }
+        Spacer(Modifier.height(20.dp))
+        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(0.7f))
+    }
+}
+
+@Composable
+private fun ShakeChallenge(target: Int, onSolved: () -> Unit) {
+    val context = LocalContext.current
+    var shakes by remember { mutableIntStateOf(0) }
+    var lastShake by remember { mutableLongStateOf(0L) }
+    DisposableEffect(Unit) {
+        val sm = context.getSystemService(SensorManager::class.java)
+        val sensor = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val x = event.values[0]
+                val y = event.values[1]
+                val z = event.values[2]
+                val magnitude = sqrt(x * x + y * y + z * z) - SensorManager.GRAVITY_EARTH
+                val now = System.currentTimeMillis()
+                if (abs(magnitude) > 8f && now - lastShake > 350) {
+                    lastShake = now
+                    shakes++
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        if (sm != null && sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+        onDispose { sm?.unregisterListener(listener) }
+    }
+    LaunchedEffect(shakes) {
+        if (shakes >= target) onSolved()
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Shake the phone", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "${(target - shakes).coerceAtLeast(0)} more",
+            fontSize = 40.sp,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(16.dp))
+        LinearProgressIndicator(
+            progress = { (shakes.toFloat() / target).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(0.6f)
+        )
+    }
+}

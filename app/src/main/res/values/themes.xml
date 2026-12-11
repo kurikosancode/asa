@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.Asa" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Asa.Alarm" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0C0E10</item>
+    </style>
+</resources>

@@ -1,0 +1,107 @@
+package com.asa.alarm.alarm
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import com.asa.alarm.MainActivity
+import com.asa.alarm.data.AlarmEntry
+import com.asa.alarm.data.AppState
+import com.asa.alarm.data.RepoHolder
+import com.asa.alarm.widget.AsaWidgetProvider
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+object AlarmScheduler {
+
+    data class NextAlarm(val entry: AlarmEntry, val time: LocalDateTime)
+
+    fun nextAlarm(state: AppState, now: LocalDateTime = LocalDateTime.now()): NextAlarm? {
+        for (offset in 0..8) {
+            val date = now.toLocalDate().plusDays(offset.toLong())
+            val day = date.dayOfWeek.value - 1
+            if (state.skips.any { it.day == day && it.epochDay == date.toEpochDay() }) continue
+            val candidates = state.alarms
+                .filter { it.day == day && it.enabled }
+                .map { NextAlarm(it, date.atTime(it.hour, it.minute)) }
+                .filter { it.time.isAfter(now) }
+            if (candidates.isNotEmpty()) return candidates.minBy { it.time }
+        }
+        return null
+    }
+
+    private fun millis(time: LocalDateTime): Long =
+        time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun flags() = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+    private fun showIntent(context: Context): PendingIntent =
+        PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java),
+            flags()
+        )
+
+    fun reschedule(context: Context, state: AppState) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        pruneSkips(state)
+        AsaWidgetProvider.updateAll(context, state)
+
+        val next = nextAlarm(state)
+        val trigger = if (next == null) {
+            PendingIntent.getBroadcast(context, 1, AlarmReceiver.intent(context, "", "", 0), flags())
+        } else {
+            PendingIntent.getBroadcast(
+                context, 1,
+                AlarmReceiver.intent(context, next.entry.id, next.entry.label, 0),
+                flags()
+            )
+        }
+
+        if (next == null) {
+            am.cancel(trigger)
+            return
+        }
+        try {
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(millis(next.time), showIntent(context)), trigger)
+        } catch (_: SecurityException) {
+            // Exact-alarm permission missing; user can grant it in Settings.
+        }
+    }
+
+    fun scheduleTest(context: Context, minutes: Int = 1) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val time = LocalDateTime.now().plusMinutes(minutes.toLong())
+        val trigger = PendingIntent.getBroadcast(
+            context, 3,
+            AlarmReceiver.intent(context, "test", "Test alarm", 0),
+            flags()
+        )
+        try {
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(millis(time), showIntent(context)), trigger)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun scheduleSnooze(context: Context, entryId: String, label: String, snoozeMinutes: Int, snoozeCount: Int) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val time = LocalDateTime.now().plusMinutes(snoozeMinutes.toLong())
+        val trigger = PendingIntent.getBroadcast(
+            context, 2,
+            AlarmReceiver.intent(context, entryId, label, snoozeCount),
+            flags()
+        )
+        try {
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(millis(time), showIntent(context)), trigger)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private fun pruneSkips(state: AppState) {
+        val today = LocalDate.now().toEpochDay()
+        if (state.skips.any { it.epochDay < today }) {
+            RepoHolder.repo.update { s -> s.copy(skips = s.skips.filterNot { it.epochDay < today }) }
+        }
+    }
+}

@@ -1,0 +1,116 @@
+package com.asa.alarm.data
+
+import kotlinx.serialization.Serializable
+import java.time.LocalDate
+import java.util.UUID
+
+val DAY_SHORT = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+val DAY_FULL = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+fun newId(): String = UUID.randomUUID().toString()
+
+fun timeText(hour: Int, minute: Int): String {
+    val h = ((hour + 11) % 12) + 1
+    val suffix = if (hour < 12) "AM" else "PM"
+    return "%d:%02d %s".format(h, minute, suffix)
+}
+
+fun nextDateForDay(day: Int, from: LocalDate): LocalDate {
+    val current = from.dayOfWeek.value - 1
+    val diff = ((day - current) + 7) % 7
+    return from.plusDays(diff.toLong())
+}
+
+@Serializable
+data class AlarmEntry(
+    val id: String = newId(),
+    val day: Int,
+    val hour: Int,
+    val minute: Int,
+    val enabled: Boolean = true,
+    val label: String = ""
+)
+
+@Serializable
+data class Profile(
+    val id: String = newId(),
+    val name: String,
+    val entries: List<AlarmEntry> = emptyList()
+)
+
+@Serializable
+data class SavedTime(
+    val id: String = newId(),
+    val label: String = "",
+    val hour: Int,
+    val minute: Int
+)
+
+@Serializable
+enum class ChallengeType { PHRASE, MATH, HOLD, SHAKE, JAPANESE }
+
+@Serializable
+data class Settings(
+    val snoozeMinutes: Int = 5,
+    val challenges: List<ChallengeType> = listOf(ChallengeType.PHRASE, ChallengeType.JAPANESE),
+    val soundUri: String? = null,
+    val rampVolume: Boolean = true,
+    val vibrate: Boolean = true,
+    val japaneseLevel: String = "N5",
+    val japaneseQuestions: Int = 1,
+    val wizardDone: Boolean = false
+)
+
+@Serializable
+data class Stats(
+    val snoozes: Int = 0,
+    val dismissals: Int = 0,
+    val byChallenge: Map<String, Int> = emptyMap()
+)
+
+@Serializable
+data class SkipItem(val day: Int, val epochDay: Long)
+
+@Serializable
+data class AppState(
+    val alarms: List<AlarmEntry> = emptyList(),
+    val profiles: List<Profile> = emptyList(),
+    val savedTimes: List<SavedTime> = emptyList(),
+    val settings: Settings = Settings(),
+    val skips: List<SkipItem> = emptyList(),
+    val stats: Stats = Stats()
+) {
+    companion object {
+        fun defaults(): AppState = AppState(
+            alarms = listOf(
+                AlarmEntry(day = 0, hour = 6, minute = 30),
+                AlarmEntry(day = 1, hour = 6, minute = 30),
+                AlarmEntry(day = 2, hour = 6, minute = 30),
+                AlarmEntry(day = 3, hour = 6, minute = 30),
+                AlarmEntry(day = 4, hour = 6, minute = 30)
+            ),
+            profiles = listOf(
+                Profile(
+                    name = "School",
+                    entries = (0..4).map { AlarmEntry(day = it, hour = 6, minute = 30) }
+                ),
+                Profile(
+                    name = "Vacation",
+                    entries = (0..6).map { AlarmEntry(day = it, hour = 9, minute = 0) }
+                ),
+                Profile(
+                    name = "Weekend",
+                    entries = listOf(
+                        AlarmEntry(day = 5, hour = 9, minute = 0),
+                        AlarmEntry(day = 6, hour = 9, minute = 0)
+                    )
+                )
+            ),
+            savedTimes = listOf(
+                SavedTime(label = "School", hour = 6, minute = 30),
+                SavedTime(label = "Weekend", hour = 9, minute = 0),
+                SavedTime(label = "Early", hour = 5, minute = 45)
+            )
+        )
+    }
+}
