@@ -69,6 +69,21 @@ data class Stats(
 )
 
 @Serializable
+enum class RingKind { SCHEDULED, RING_STARTED, SOUND_FAILED, SNOOZED, DISMISSED, SERVICE_ENDED }
+
+@Serializable
+data class RingEvent(
+    val id: String = newId(),
+    val epochMillis: Long = System.currentTimeMillis(),
+    val kind: RingKind,
+    val entryId: String = "",
+    val label: String = "",
+    val snoozeCount: Int = 0,
+    val scheduledAtMillis: Long = 0,
+    val detail: String = ""
+)
+
+@Serializable
 data class SkipItem(val day: Int, val epochDay: Long)
 
 @Serializable
@@ -78,7 +93,8 @@ data class AppState(
     val savedTimes: List<SavedTime> = emptyList(),
     val settings: Settings = Settings(),
     val skips: List<SkipItem> = emptyList(),
-    val stats: Stats = Stats()
+    val stats: Stats = Stats(),
+    val history: List<RingEvent> = emptyList()
 ) {
     companion object {
         fun defaults(): AppState = AppState(

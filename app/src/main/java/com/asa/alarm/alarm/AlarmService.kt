@@ -17,6 +17,8 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import com.asa.alarm.data.RepoHolder
+import com.asa.alarm.data.RingEvent
+import com.asa.alarm.data.RingKind
 import com.asa.alarm.ui.AlarmActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,30 +35,56 @@ class AlarmService : Service() {
     private var entryId: String = ""
     private var label: String = ""
     private var snoozeCount: Int = 0
+    private var endingExpected = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_SNOOZE -> {
+                endingExpected = true
                 val id = intent.getStringExtra(AlarmReceiver.EXTRA_ID).orEmpty().ifEmpty { entryId }
                 val lbl = intent.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty().ifEmpty { label }
                 val count = intent.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, snoozeCount + 1)
                 val state = runBlocking { RepoHolder.repo.awaitLoaded() }
                 RepoHolder.repo.recordSnooze()
+                RepoHolder.repo.recordEvent(
+                    RingEvent(
+                        kind = RingKind.SNOOZED,
+                        entryId = id,
+                        label = lbl,
+                        snoozeCount = count,
+                        detail = "Snoozed for ${state.settings.snoozeMinutes} min"
+                    )
+                )
                 AlarmScheduler.scheduleSnooze(this, id, lbl, state.settings.snoozeMinutes, count)
                 stopSelf()
             }
-            ACTION_STOP -> stopSelf()
+            ACTION_STOP -> {
+                endingExpected = true
+                val type = intent.getStringExtra(EXTRA_CHALLENGE_TYPE).orEmpty()
+                RepoHolder.repo.recordEvent(
+                    RingEvent(
+                        kind = RingKind.DISMISSED,
+                        entryId = entryId,
+                        label = label,
+                        snoozeCount = snoozeCount,
+                        detail = if (type.isBlank()) "Dismissed" else "Solved: $type"
+                    )
+                )
+                stopSelf()
+            }
             else -> startAlarm(intent)
         }
         return START_NOT_STICKY
     }
 
     private fun startAlarm(intent: Intent?) {
+        endingExpected = false
         entryId = intent?.getStringExtra(AlarmReceiver.EXTRA_ID).orEmpty()
         label = intent?.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty()
         snoozeCount = intent?.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, 0) ?: 0
+        val scheduledAt = intent?.getLongExtra(AlarmReceiver.EXTRA_SCHEDULED_AT, 0L) ?: 0L
 
         val state = runBlocking { RepoHolder.repo.awaitLoaded() }
         createChannel()
@@ -90,6 +118,20 @@ class AlarmService : Service() {
             .build()
 
         startForeground(NOTIFICATION_ID, notification)
+        val lateDetail = if (scheduledAt > 0L) {
+            val lateSec = (System.currentTimeMillis() - scheduledAt) / 1000
+            if (lateSec > 2) "Fired ${lateSec}s late" else "Fired on time"
+        } else "Fired"
+        RepoHolder.repo.recordEvent(
+            RingEvent(
+                kind = RingKind.RING_STARTED,
+                entryId = entryId,
+                label = label,
+                snoozeCount = snoozeCount,
+                scheduledAtMillis = scheduledAt,
+                detail = lateDetail
+            )
+        )
         playSound(state.settings.soundUri, state.settings.rampVolume)
         if (state.settings.vibrate) startVibration()
     }
@@ -107,11 +149,29 @@ class AlarmService : Service() {
     }
 
     private fun playSound(soundUri: String?, ramp: Boolean) {
-        val uri: Uri = soundUri?.let(Uri::parse)
+        val primary: Uri = soundUri?.let(Uri::parse)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        player = try {
-            MediaPlayer().apply {
+        if (!tryPlay(primary, ramp) && soundUri != null) {
+            val fallback = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            if (fallback != null) tryPlay(fallback, ramp)
+        }
+        if (ramp && player != null) {
+            rampJob = CoroutineScope(Dispatchers.Main).launch {
+                var v = 0.2f
+                while (v < 1f) {
+                    delay(1500)
+                    v = (v + 0.12f).coerceAtMost(1f)
+                    player?.setVolume(v, v)
+                }
+            }
+        }
+    }
+
+    private fun tryPlay(uri: Uri, ramp: Boolean): Boolean {
+        return try {
+            player = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
@@ -124,18 +184,19 @@ class AlarmService : Service() {
                 setVolume(if (ramp) 0.2f else 1f, if (ramp) 0.2f else 1f)
                 start()
             }
-        } catch (_: Exception) {
-            null
-        }
-        if (ramp) {
-            rampJob = CoroutineScope(Dispatchers.Main).launch {
-                var v = 0.2f
-                while (v < 1f) {
-                    delay(1500)
-                    v = (v + 0.12f).coerceAtMost(1f)
-                    player?.setVolume(v, v)
-                }
-            }
+            true
+        } catch (e: Exception) {
+            RepoHolder.repo.recordEvent(
+                RingEvent(
+                    kind = RingKind.SOUND_FAILED,
+                    entryId = entryId,
+                    label = label,
+                    snoozeCount = snoozeCount,
+                    detail = "Sound failed to play: ${e.message ?: e.javaClass.simpleName}"
+                )
+            )
+            player = null
+            false
         }
     }
 
@@ -150,6 +211,17 @@ class AlarmService : Service() {
     }
 
     override fun onDestroy() {
+        if (!endingExpected && entryId.isNotBlank()) {
+            RepoHolder.repo.recordEvent(
+                RingEvent(
+                    kind = RingKind.SERVICE_ENDED,
+                    entryId = entryId,
+                    label = label,
+                    snoozeCount = snoozeCount,
+                    detail = "Ringing stopped without snooze/dismiss (service killed or crashed)"
+                )
+            )
+        }
         rampJob?.cancel()
         runCatching {
             player?.stop()
@@ -169,5 +241,6 @@ class AlarmService : Service() {
         const val ACTION_START = "com.asa.alarm.START"
         const val ACTION_SNOOZE = "com.asa.alarm.SNOOZE"
         const val ACTION_STOP = "com.asa.alarm.STOP"
+        const val EXTRA_CHALLENGE_TYPE = "challenge_type"
     }
 }

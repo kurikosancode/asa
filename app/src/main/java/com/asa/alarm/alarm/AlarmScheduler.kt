@@ -8,6 +8,8 @@ import com.asa.alarm.MainActivity
 import com.asa.alarm.data.AlarmEntry
 import com.asa.alarm.data.AppState
 import com.asa.alarm.data.RepoHolder
+import com.asa.alarm.data.RingEvent
+import com.asa.alarm.data.RingKind
 import com.asa.alarm.widget.AsaWidgetProvider
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -49,12 +51,14 @@ object AlarmScheduler {
         AsaWidgetProvider.updateAll(context, state)
 
         val next = nextAlarm(state)
+        val targetMillis = next?.let { millis(it.time) } ?: 0L
+        logScheduled(state, next, targetMillis)
         val trigger = if (next == null) {
             PendingIntent.getBroadcast(context, 1, AlarmReceiver.intent(context, "", "", 0), flags())
         } else {
             PendingIntent.getBroadcast(
                 context, 1,
-                AlarmReceiver.intent(context, next.entry.id, next.entry.label, 0),
+                AlarmReceiver.intent(context, next.entry.id, next.entry.label, 0, targetMillis),
                 flags()
             )
         }
@@ -64,7 +68,7 @@ object AlarmScheduler {
             return
         }
         try {
-            am.setAlarmClock(AlarmManager.AlarmClockInfo(millis(next.time), showIntent(context)), trigger)
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(targetMillis, showIntent(context)), trigger)
         } catch (_: SecurityException) {
             // Exact-alarm permission missing; user can grant it in Settings.
         }
@@ -75,7 +79,7 @@ object AlarmScheduler {
         val time = LocalDateTime.now().plusMinutes(minutes.toLong())
         val trigger = PendingIntent.getBroadcast(
             context, 3,
-            AlarmReceiver.intent(context, "test", "Test alarm", 0),
+            AlarmReceiver.intent(context, "test", "Test alarm", 0, millis(time)),
             flags()
         )
         try {
@@ -89,13 +93,30 @@ object AlarmScheduler {
         val time = LocalDateTime.now().plusMinutes(snoozeMinutes.toLong())
         val trigger = PendingIntent.getBroadcast(
             context, 2,
-            AlarmReceiver.intent(context, entryId, label, snoozeCount),
+            AlarmReceiver.intent(context, entryId, label, snoozeCount, millis(time)),
             flags()
         )
         try {
             am.setAlarmClock(AlarmManager.AlarmClockInfo(millis(time), showIntent(context)), trigger)
         } catch (_: SecurityException) {
         }
+    }
+
+    private fun logScheduled(state: AppState, next: NextAlarm?, targetMillis: Long) {
+        val entryId = next?.entry?.id ?: ""
+        val first = state.history.firstOrNull()
+        if (first != null && first.kind == RingKind.SCHEDULED &&
+            first.entryId == entryId && first.scheduledAtMillis == targetMillis
+        ) return
+        RepoHolder.repo.recordEvent(
+            RingEvent(
+                kind = RingKind.SCHEDULED,
+                entryId = entryId,
+                label = next?.entry?.label.orEmpty(),
+                scheduledAtMillis = targetMillis,
+                detail = if (next == null) "No upcoming alarm" else "Scheduled"
+            )
+        )
     }
 
     private fun pruneSkips(state: AppState) {

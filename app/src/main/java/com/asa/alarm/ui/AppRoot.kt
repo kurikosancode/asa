@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
@@ -30,7 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asa.alarm.alarm.AlarmScheduler
 import com.asa.alarm.data.Profile
 
-enum class Tab { WEEK, PROFILES, SETTINGS }
+enum class Tab { WEEK, PROFILES, HISTORY, SETTINGS }
 
 @Composable
 fun AppRoot(vm: MainViewModel, initialDay: Int? = null) {
@@ -56,6 +57,12 @@ fun AppRoot(vm: MainViewModel, initialDay: Int? = null) {
                     label = { Text("Profiles") }
                 )
                 NavigationBarItem(
+                    selected = tab == Tab.HISTORY,
+                    onClick = { tab = Tab.HISTORY },
+                    icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
+                    label = { Text("History") }
+                )
+                NavigationBarItem(
                     selected = tab == Tab.SETTINGS,
                     onClick = { tab = Tab.SETTINGS },
                     icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
@@ -72,6 +79,7 @@ fun AppRoot(vm: MainViewModel, initialDay: Int? = null) {
                     onEdit = { editingProfile = it },
                     onNew = { creatingProfile = true }
                 )
+                Tab.HISTORY -> HistoryScreen(state, vm)
                 Tab.SETTINGS -> SettingsScreen(state, vm)
             }
         }

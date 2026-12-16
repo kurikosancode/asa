@@ -66,6 +66,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetStats() = repo.resetStats()
 
+    fun clearHistory() = repo.clearHistory()
+
     fun exportJson(): String = repo.exportJson()
 
     fun importJson(raw: String): Boolean {

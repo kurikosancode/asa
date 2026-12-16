@@ -141,6 +141,13 @@ class AlarmRepository(context: Context) {
 
     fun resetStats() = update { s -> s.copy(stats = Stats()) }
 
+    // ---- ring history ----
+    fun recordEvent(event: RingEvent) = update { s ->
+        s.copy(history = (listOf(event) + s.history).take(200))
+    }
+
+    fun clearHistory() = update { s -> s.copy(history = emptyList()) }
+
     // ---- backup ----
     fun exportJson(): String = json.encodeToString(AppState.serializer(), _state.value)
 

@@ -103,7 +103,7 @@ class AlarmActivity : ComponentActivity() {
                     },
                     onDismiss = { type ->
                         RepoHolder.repo.recordDismiss(type)
-                        dismiss()
+                        dismiss(type.name)
                         finish()
                     }
                 )
@@ -130,8 +130,12 @@ class AlarmActivity : ComponentActivity() {
         )
     }
 
-    private fun dismiss() {
-        startService(Intent(this, AlarmService::class.java).setAction(AlarmService.ACTION_STOP))
+    private fun dismiss(typeName: String) {
+        startService(
+            Intent(this, AlarmService::class.java)
+                .setAction(AlarmService.ACTION_STOP)
+                .putExtra(AlarmService.EXTRA_CHALLENGE_TYPE, typeName)
+        )
     }
 
     companion object {
