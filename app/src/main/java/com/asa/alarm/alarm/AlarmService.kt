@@ -12,6 +12,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -36,6 +37,7 @@ class AlarmService : Service() {
     private var label: String = ""
     private var snoozeCount: Int = 0
     private var endingExpected = false
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -69,7 +71,11 @@ class AlarmService : Service() {
                         entryId = entryId,
                         label = label,
                         snoozeCount = snoozeCount,
-                        detail = if (type.isBlank()) "Dismissed" else "Solved: $type"
+                        detail = when {
+                            type.isBlank() -> "Dismissed"
+                            type == "Emergency stop" -> "Stopped from app (emergency stop)"
+                            else -> "Solved: $type"
+                        }
                     )
                 )
                 stopSelf()
@@ -103,6 +109,13 @@ class AlarmService : Service() {
                 .putExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, snoozeCount + 1),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val stop = PendingIntent.getService(
+            this, 12,
+            Intent(this, AlarmService::class.java)
+                .setAction(ACTION_STOP)
+                .putExtra(EXTRA_CHALLENGE_TYPE, "Emergency stop"),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
@@ -115,9 +128,12 @@ class AlarmService : Service() {
             .setContentIntent(fullScreen)
             .setOngoing(true)
             .addAction(0, "Snooze", snooze)
+            .addAction(0, "Stop", stop)
             .build()
 
         startForeground(NOTIFICATION_ID, notification)
+        acquireWakeLock()
+        AlarmRingState.set(RingingInfo(label = label, snoozeCount = snoozeCount, entryId = entryId))
         val lateDetail = if (scheduledAt > 0L) {
             val lateSec = (System.currentTimeMillis() - scheduledAt) / 1000
             if (lateSec > 2) "Fired ${lateSec}s late" else "Fired on time"
@@ -200,6 +216,23 @@ class AlarmService : Service() {
         }
     }
 
+    private fun acquireWakeLock() {
+        runCatching {
+            val pm = getSystemService(PowerManager::class.java)
+            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "asa:alarm")?.apply {
+                setReferenceCounted(false)
+                acquire(30 * 60 * 1000L)
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        }
+        wakeLock = null
+    }
+
     private fun startVibration() {
         vibrator = if (Build.VERSION.SDK_INT >= 31) {
             getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -211,6 +244,8 @@ class AlarmService : Service() {
     }
 
     override fun onDestroy() {
+        AlarmRingState.clear()
+        releaseWakeLock()
         if (!endingExpected && entryId.isNotBlank()) {
             RepoHolder.repo.recordEvent(
                 RingEvent(
