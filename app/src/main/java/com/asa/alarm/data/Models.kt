@@ -85,7 +85,7 @@ data class Settings(
     val japaneseQuestions: Int = 1,
     val wizardDone: Boolean = false,
     val use24h: Boolean = false,
-    val accent: String = "BLUE",
+    val dismissedMissedMillis: Long = 0,
     val japaneseUi: Boolean = false,
     val mercyRule: Boolean = true,
     val snoozePresets: List<Int> = listOf(5, 10, 15),

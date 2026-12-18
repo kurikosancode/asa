@@ -43,20 +43,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.asa.alarm.alarm.AlarmScheduler
 import com.asa.alarm.data.AppState
 import com.asa.alarm.data.ChallengeType
+import com.asa.alarm.data.RingKind
 import com.asa.alarm.data.timeText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 private val CHALLENGE_LABELS = mapOf(
     ChallengeType.PHRASE to "Type phrase",
@@ -65,6 +70,28 @@ private val CHALLENGE_LABELS = mapOf(
     ChallengeType.SHAKE to "Shake",
     ChallengeType.JAPANESE to "日本語 quiz"
 )
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 28.dp, bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun SettingRow(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, Modifier.weight(1f))
+        content()
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -151,86 +178,37 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
         }
     }
 
-    val soundName = when {
-        state.settings.soundUri == null -> "Default alarm sound"
-        else -> Uri.parse(state.settings.soundUri).lastPathSegment ?: state.settings.soundUri
-    }
+    val soundName = if (state.settings.soundUri == null) "Default alarm sound"
+    else Uri.parse(state.settings.soundUri).lastPathSegment ?: state.settings.soundUri
+
+    val ja = state.settings.japaneseUi
 
     Column(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp)
+            .padding(horizontal = 20.dp)
     ) {
-        val ja = state.settings.japaneseUi
-        Text(if (ja) "設定" else "Settings", style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(16.dp))
+        Text(if (ja) "設定" else "Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 16.dp))
+        Spacer(Modifier.height(8.dp))
 
-        Text(if (ja) "外観" else "Appearance", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (ja) "24時間表記" else "24-hour time", Modifier.weight(1f))
+        SectionHeader(if (ja) "表示" else "Display")
+        SettingRow(if (ja) "24時間表記" else "24-hour time") {
             Switch(checked = state.settings.use24h, onCheckedChange = { on -> vm.updateSettings { it.copy(use24h = on) } })
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (ja) "日本語UI" else "Japanese UI", Modifier.weight(1f))
+        SettingRow(if (ja) "日本語UI" else "Japanese UI") {
             Switch(checked = state.settings.japaneseUi, onCheckedChange = { on -> vm.updateSettings { it.copy(japaneseUi = on) } })
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (ja) "アクセント色" else "Accent color", Modifier.weight(1f))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Accent.entries.forEach { acc ->
-                    FilterChip(
-                        selected = state.settings.accent == acc.name,
-                        onClick = { vm.updateSettings { it.copy(accent = acc.name) } },
-                        label = { Text(if (ja) acc.labelJa else acc.label) }
-                    )
-                }
-            }
-        }
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
-        Text("Alarm", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Snooze interval", Modifier.weight(1f))
-            TextButton(onClick = {
-                vm.updateSettings { it.copy(snoozeMinutes = (it.snoozeMinutes - 1).coerceAtLeast(1)) }
-            }) { Text("−") }
+        SectionHeader("Alarm")
+        SettingRow("Snooze interval") {
+            TextButton(onClick = { vm.updateSettings { it.copy(snoozeMinutes = (it.snoozeMinutes - 1).coerceAtLeast(1)) } }) { Text("−") }
             Text("${state.settings.snoozeMinutes} min")
-            TextButton(onClick = {
-                vm.updateSettings { it.copy(snoozeMinutes = (it.snoozeMinutes + 1).coerceAtMost(30)) }
-            }) { Text("+") }
+            TextButton(onClick = { vm.updateSettings { it.copy(snoozeMinutes = (it.snoozeMinutes + 1).coerceAtMost(30)) } }) { Text("+") }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Vibrate", Modifier.weight(1f))
-            Switch(
-                checked = state.settings.vibrate,
-                onCheckedChange = { on -> vm.updateSettings { it.copy(vibrate = on) } }
-            )
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Volume ramp", Modifier.weight(1f))
-            Switch(
-                checked = state.settings.rampVolume,
-                onCheckedChange = { on -> vm.updateSettings { it.copy(rampVolume = on) } }
-            )
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Alarm volume", Modifier.weight(1f))
-            TextButton(onClick = {
-                audio?.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_LOWER, 0)
-                alarmVol = audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: alarmVol
-            }) { Text("−") }
-            Text("$alarmVol/$maxVol")
-            TextButton(onClick = {
-                audio?.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_RAISE, 0)
-                alarmVol = audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: alarmVol
-            }) { Text("+") }
-            TextButton(onClick = { previewSound() }) { Text("Preview") }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Snooze presets (ringing screen)", Modifier.weight(1f))
+        SettingRow("Snooze presets on ringing screen") {
             Text(
-                state.settings.snoozePresets.joinToString(", ") { "$it" } + " min",
+                state.settings.snoozePresets.joinToString(", ") + " min",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -250,21 +228,34 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
                 )
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Mercy rule (cap challenge difficulty after 3 snoozes)", Modifier.weight(1f))
-            Switch(checked = state.settings.mercyRule, onCheckedChange = { on -> vm.updateSettings { it.copy(mercyRule = on) } })
+        SettingRow("Vibrate") {
+            Switch(checked = state.settings.vibrate, onCheckedChange = { on -> vm.updateSettings { it.copy(vibrate = on) } })
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Test alarm in 1 minute", Modifier.weight(1f))
+        SettingRow("Volume ramp") {
+            Switch(checked = state.settings.rampVolume, onCheckedChange = { on -> vm.updateSettings { it.copy(rampVolume = on) } })
+        }
+        SettingRow("Alarm volume") {
+            TextButton(onClick = {
+                audio?.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_LOWER, 0)
+                alarmVol = audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: alarmVol
+            }) { Text("−") }
+            Text("$alarmVol/$maxVol")
+            TextButton(onClick = {
+                audio?.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_RAISE, 0)
+                alarmVol = audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: alarmVol
+            }) { Text("+") }
+            TextButton(onClick = { previewSound() }) { Text("Preview") }
+        }
+        SettingRow("Test alarm in 1 minute") {
             TextButton(onClick = { AlarmScheduler.scheduleTest(context) }) { Text("Test") }
         }
+        SettingRow("Mercy rule — cap difficulty after 3 snoozes") {
+            Switch(checked = state.settings.mercyRule, onCheckedChange = { on -> vm.updateSettings { it.copy(mercyRule = on) } })
+        }
 
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        Text("Dismiss challenge", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(4.dp))
+        SectionHeader("Dismiss challenge")
         Text(
-            "Pick one or more - one is chosen at random each time.",
+            "One comes up at random each time.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -284,46 +275,30 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
             }
         }
         if (ChallengeType.JAPANESE in state.settings.challenges) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Japanese level", Modifier.weight(1f))
-                FilterChip(
-                    selected = state.settings.japaneseLevel == "N5",
-                    onClick = { vm.updateSettings { it.copy(japaneseLevel = "N5") } },
-                    label = { Text("N5") }
-                )
+            Spacer(Modifier.height(16.dp))
+            Text("Japanese quiz", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            SettingRow("Level") {
+                FilterChip(selected = state.settings.japaneseLevel == "N5", onClick = { vm.updateSettings { it.copy(japaneseLevel = "N5") } }, label = { Text("N5") })
                 Spacer(Modifier.width(8.dp))
-                FilterChip(
-                    selected = state.settings.japaneseLevel == "N4",
-                    onClick = { vm.updateSettings { it.copy(japaneseLevel = "N4") } },
-                    label = { Text("N4") }
-                )
+                FilterChip(selected = state.settings.japaneseLevel == "N4", onClick = { vm.updateSettings { it.copy(japaneseLevel = "N4") } }, label = { Text("N4") })
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Questions per dismiss", Modifier.weight(1f))
-                TextButton(onClick = {
-                    vm.updateSettings { it.copy(japaneseQuestions = (it.japaneseQuestions - 1).coerceAtLeast(1)) }
-                }) { Text("−") }
+            SettingRow("Questions per dismiss") {
+                TextButton(onClick = { vm.updateSettings { it.copy(japaneseQuestions = (it.japaneseQuestions - 1).coerceAtLeast(1)) } }) { Text("−") }
                 Text("${state.settings.japaneseQuestions}")
-                TextButton(onClick = {
-                    vm.updateSettings { it.copy(japaneseQuestions = (it.japaneseQuestions + 1).coerceAtMost(5)) }
-                }) { Text("+") }
+                TextButton(onClick = { vm.updateSettings { it.copy(japaneseQuestions = (it.japaneseQuestions + 1).coerceAtMost(5)) } }) { Text("+") }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Japanese source", Modifier.weight(1f))
-                FilterChip(selected = state.settings.japaneseSource == "BUILTIN", onClick = { vm.updateSettings { it.copy(japaneseSource = "BUILTIN") } }, label = { Text("Built-in N5/N4") })
+            SettingRow("Source") {
+                FilterChip(selected = state.settings.japaneseSource == "BUILTIN", onClick = { vm.updateSettings { it.copy(japaneseSource = "BUILTIN") } }, label = { Text("Built-in") })
                 Spacer(Modifier.width(8.dp))
                 FilterChip(selected = state.settings.japaneseSource == "ANKI", onClick = { vm.updateSettings { it.copy(japaneseSource = "ANKI") } }, label = { Text("My Anki deck") })
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Reverse quiz (meaning → word)", Modifier.weight(1f))
+            SettingRow("Reverse quiz (meaning → word)") {
                 Switch(checked = state.settings.japaneseReverse, onCheckedChange = { on -> vm.updateSettings { it.copy(japaneseReverse = on) } })
             }
-        }
-        if (ChallengeType.JAPANESE in state.settings.challenges) {
-            Text("Anki decks", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(8.dp))
+            Text("Anki decks", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             state.ankiDecks.forEach { deck ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(deck.name)
                         Text(
@@ -347,9 +322,7 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
             OutlinedButton(onClick = { editingAnki = null; showAnkiImport = true }) { Text("Import Anki deck…") }
         }
 
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        Text("Sound", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        SectionHeader("Sound")
         Text(soundName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -359,68 +332,66 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
                     putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
                     putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
                     putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Alarm sound")
-                    state.settings.soundUri?.let {
-                        putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it))
-                    }
+                    state.settings.soundUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
                 }
                 ringtoneLauncher.launch(intent)
             }) { Text("System sound") }
-            OutlinedButton(onClick = { fileLauncher.launch(arrayOf("audio/*")) }) {
-                Text("Custom file")
-            }
+            OutlinedButton(onClick = { fileLauncher.launch(arrayOf("audio/*")) }) { Text("Custom file") }
             if (state.settings.soundUri != null) {
-                TextButton(onClick = { vm.updateSettings { it.copy(soundUri = null) } }) {
-                    Text("Default")
+                TextButton(onClick = { vm.updateSettings { it.copy(soundUri = null) } }) { Text("Default") }
+            }
+        }
+        Text(
+            "Per-alarm sounds: tap the ♪ button in a day's editor.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+
+        SectionHeader("Saved times")
+        if (state.savedTimes.isEmpty()) {
+            Text("Nothing saved yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.savedTimes.forEach { st ->
+                    AssistChip(
+                        onClick = { vm.deleteSavedTime(st.id) },
+                        label = {
+                            Text(
+                                if (st.label.isBlank()) timeText(st.hour, st.minute, state.settings.use24h)
+                                else "${st.label} · ${timeText(st.hour, st.minute, state.settings.use24h)}"
+                            )
+                        },
+                        trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Delete", Modifier.size(14.dp)) }
+                    )
                 }
             }
         }
 
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        SectionHeader("Permissions")
+        PermissionRow("Notifications", perms.notifications, "Allow", perms.requestNotifications)
+        PermissionRow("Exact alarms", perms.exactAlarms, "Open settings", perms.openExactAlarmSettings)
+        PermissionRow("Full-screen alarms", perms.fullScreen, "Open settings", perms.openFullScreenSettings)
+        PermissionRow("Battery · Unrestricted", perms.batteryUnrestricted, "Open settings", perms.openBatterySettings)
 
-        Text("Saved times", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            state.savedTimes.forEach { st ->
-                AssistChip(
-                    onClick = { vm.deleteSavedTime(st.id) },
-                    label = {
-                        Text(
-                            if (st.label.isBlank()) timeText(st.hour, st.minute)
-                            else "${st.label} · ${timeText(st.hour, st.minute)}"
-                        )
-                    },
-                    trailingIcon = {
-                        Icon(Icons.Filled.Close, contentDescription = "Delete", Modifier.size(14.dp))
-                    }
-                )
-            }
-        }
-        if (state.savedTimes.isEmpty()) {
-            Text("Nothing saved yet.", style = MaterialTheme.typography.bodySmall)
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        Text("Stats", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        SectionHeader("Stats")
         StatsChart(state)
         Text("Dismissed ${state.stats.dismissals} · Snoozed ${state.stats.snoozes}")
         state.stats.byChallenge.forEach { (name, count) ->
             val label = runCatching { CHALLENGE_LABELS[ChallengeType.valueOf(name)] }.getOrNull() ?: name
-            Text(
-                "$label: $count",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("$label: $count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (state.stats.dismissals > 0 || state.stats.snoozes > 0) {
             TextButton(onClick = { vm.resetStats() }) { Text("Reset stats") }
         }
 
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        Text("Diagnostics", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        SectionHeader("Backup & diagnostics")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { exportLauncher.launch("asa-backup.json") }) { Text("Export") }
+            OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) { Text("Import") }
+        }
         TextButton(onClick = {
-            val last = state.history.take(8).joinToString("\n") { "- ${it.kind} ${java.time.Instant.ofEpochMilli(it.epochMillis)} ${it.detail}" }
+            val last = state.history.take(8).joinToString("\n") { "- ${it.kind} ${Instant.ofEpochMilli(it.epochMillis)} ${it.detail}" }
             val text = """
                 Asa diagnostics
                 Notifications: ${perms.notifications}
@@ -435,29 +406,13 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
             cm.setPrimaryClip(ClipData.newPlainText("Asa diagnostics", text))
         }) { Text("Copy diagnostics to clipboard") }
 
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        Text("Backup", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { exportLauncher.launch("asa-backup.json") }) { Text("Export") }
-            OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) { Text("Import") }
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        Text("Permissions", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        PermissionRow("Notifications", perms.notifications, "Allow", perms.requestNotifications)
-        PermissionRow("Exact alarms", perms.exactAlarms, "Open settings", perms.openExactAlarmSettings)
-        PermissionRow("Full-screen alarms", perms.fullScreen, "Open settings", perms.openFullScreenSettings)
-        PermissionRow("Battery · Unrestricted", perms.batteryUnrestricted, "Open settings", perms.openBatterySettings)
-
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(32.dp))
         Text(
             if (ja) "Asa · 起きる" else "Asa · wake up your way",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(Modifier.height(24.dp))
     }
     if (showAnkiImport) {
         AnkiImportDialog(existing = editingAnki, vm = vm) {
@@ -469,15 +424,12 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
 
 @Composable
 private fun StatsChart(state: AppState) {
-    val events = state.history.filter {
-        it.kind == com.asa.alarm.data.RingKind.SNOOZED || it.kind == com.asa.alarm.data.RingKind.RING_STARTED
-    }
+    val events = state.history.filter { it.kind == RingKind.SNOOZED || it.kind == RingKind.RING_STARTED }
     if (events.isEmpty()) return
     val days = (6 downTo 0).map { offset ->
-        val d = java.time.LocalDate.now().minusDays(offset.toLong())
+        val d = LocalDate.now().minusDays(offset.toLong())
         events.count {
-            val dt = java.time.Instant.ofEpochMilli(it.epochMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-            dt == d
+            Instant.ofEpochMilli(it.epochMillis).atZone(ZoneId.systemDefault()).toLocalDate() == d
         }
     }
     val max = days.maxOrNull()?.coerceAtLeast(1) ?: 1
@@ -487,20 +439,15 @@ private fun StatsChart(state: AppState) {
             val barW = size.width / 7f
             days.forEachIndexed { i, count ->
                 val h = (count.toFloat() / max) * size.height
-                drawRect(
-                    color = primary,
-                    topLeft = Offset(i * barW + 4f, size.height - h),
-                    size = Size(barW - 8f, h)
-                )
+                drawRect(color = primary, topLeft = Offset(i * barW + 4f, size.height - h), size = Size(barW - 8f, h))
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").let { labels ->
-                val todayIdx = java.time.LocalDate.now().dayOfWeek.value - 1
-                (6 downTo 0).forEach { offset ->
-                    val idx = (todayIdx - offset + 7) % 7
-                    Text(labels[idx], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            val labels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+            val todayIdx = LocalDate.now().dayOfWeek.value - 1
+            (6 downTo 0).forEach { offset ->
+                val idx = (todayIdx - offset + 7) % 7
+                Text(labels[idx], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

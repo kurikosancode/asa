@@ -8,7 +8,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.asa.alarm.ui.Accent
 import com.asa.alarm.ui.AppRoot
 import com.asa.alarm.ui.AsaTheme
 import com.asa.alarm.ui.LocalStrings
@@ -23,8 +22,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: MainViewModel = viewModel()
             val state by vm.state.collectAsStateWithLifecycle()
-            val accent = runCatching { Accent.valueOf(state.settings.accent) }.getOrDefault(Accent.BLUE)
-            AsaTheme(accent = accent) {
+            AsaTheme {
                 CompositionLocalProvider(LocalStrings provides stringsFor(state.settings.japaneseUi)) {
                     AppRoot(vm, initialDay = initialDay)
                 }

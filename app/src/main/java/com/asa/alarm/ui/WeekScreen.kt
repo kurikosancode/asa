@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -36,7 +37,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
@@ -77,7 +77,8 @@ fun WeekScreen(state: AppState, vm: MainViewModel, onEditDay: (Int) -> Unit) {
         }
     }
     val next = remember(state, now) { AlarmScheduler.nextEffective(state, now) }
-    val missed = remember(state, now) { AlarmScheduler.missedYesterday(state) }
+    val missedRaw = remember(state, now) { AlarmScheduler.missedYesterday(state) }
+    val missed = if (missedRaw != null && state.settings.dismissedMissedMillis >= missedRaw.scheduledMillis) null else missedRaw
     val today = LocalDate.now()
     val todayDay = today.dayOfWeek.value - 1
     val todaySkipped = state.skips.any { it.day == todayDay && it.epochDay == today.toEpochDay() }
@@ -133,14 +134,20 @@ fun WeekScreen(state: AppState, vm: MainViewModel, onEditDay: (Int) -> Unit) {
                     contentColor = MaterialTheme.colorScheme.onErrorContainer
                 )
             ) {
-                Text(
-                    "⚠️ ${missed.entryLabel} was scheduled for ${timeText(missedTime.hour, missedTime.minute, use24h)} but never rang. Check Settings → Permissions (battery).",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(12.dp)
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "⚠️ ${missed.entryLabel} was scheduled for ${timeText(missedTime.hour, missedTime.minute, use24h)} but never rang. Check Settings → Permissions (battery).",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f).padding(12.dp)
+                    )
+                    IconButton(onClick = {
+                        vm.updateSettings { it.copy(dismissedMissedMillis = missed.scheduledMillis) }
+                    }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Dismiss")
+                    }
+                }
             }
         }
-        NapCard(state, vm, strings, use24h)
         HorizontalDivider()
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             for (day in 0..6) {
@@ -375,35 +382,6 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
                     TextButton(onClick = { soundFor = null }) { Text("Cancel") }
                 }
             )
-        }
-    }
-}
-
-@Composable
-private fun NapCard(state: AppState, vm: MainViewModel, strings: UiStrings, use24h: Boolean) {
-    val nextNap = remember(state) { AlarmScheduler.nextOneOff(state) }
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Text("Nap / one-off", style = MaterialTheme.typography.titleSmall)
-            if (nextNap == null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.addOneOff(System.currentTimeMillis() + 20 * 60_000L, "Nap") }) { Text("20 min") }
-                    OutlinedButton(onClick = { vm.addOneOff(System.currentTimeMillis() + 30 * 60_000L, "Nap") }) { Text("30 min") }
-                    OutlinedButton(onClick = { vm.addOneOff(System.currentTimeMillis() + 60 * 60_000L, "Nap") }) { Text("1 hour") }
-                }
-            } else {
-                val t = Instant.ofEpochMilli(nextNap.epochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${nextNap.label} · ${timeText(t.hour, t.minute, use24h)}",
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = { vm.cancelOneOff(nextNap.id) }) { Text("Cancel") }
-                }
-            }
         }
     }
 }
