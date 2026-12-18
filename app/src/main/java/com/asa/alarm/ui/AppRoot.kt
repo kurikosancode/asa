@@ -46,6 +46,7 @@ enum class Tab { WEEK, PROFILES, HISTORY, SETTINGS }
 @Composable
 fun AppRoot(vm: MainViewModel, initialDay: Int? = null) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val strings = LocalStrings.current
     var tab by remember { mutableStateOf(Tab.WEEK) }
     var editingDay by remember { mutableStateOf(initialDay) }
     var editingProfile by remember { mutableStateOf<Profile?>(null) }
@@ -58,25 +59,25 @@ fun AppRoot(vm: MainViewModel, initialDay: Int? = null) {
                     selected = tab == Tab.WEEK,
                     onClick = { tab = Tab.WEEK },
                     icon = { Icon(Icons.Filled.Notifications, contentDescription = null) },
-                    label = { Text("Week") }
+                    label = { Text(strings.week) }
                 )
                 NavigationBarItem(
                     selected = tab == Tab.PROFILES,
                     onClick = { tab = Tab.PROFILES },
                     icon = { Icon(Icons.Filled.List, contentDescription = null) },
-                    label = { Text("Profiles") }
+                    label = { Text(strings.profiles) }
                 )
                 NavigationBarItem(
                     selected = tab == Tab.HISTORY,
                     onClick = { tab = Tab.HISTORY },
                     icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
-                    label = { Text("History") }
+                    label = { Text(strings.history) }
                 )
                 NavigationBarItem(
                     selected = tab == Tab.SETTINGS,
                     onClick = { tab = Tab.SETTINGS },
                     icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                    label = { Text("Settings") }
+                    label = { Text(strings.settings) }
                 )
             }
         }
@@ -200,6 +201,7 @@ private fun SetupDialog(vm: MainViewModel) {
                 PermissionRow("Notifications", perms.notifications, "Allow", perms.requestNotifications)
                 PermissionRow("Exact alarms", perms.exactAlarms, "Open settings", perms.openExactAlarmSettings)
                 PermissionRow("Full-screen alarms", perms.fullScreen, "Open settings", perms.openFullScreenSettings)
+                PermissionRow("Battery · Unrestricted", perms.batteryUnrestricted, "Open settings", perms.openBatterySettings)
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = { AlarmScheduler.scheduleTest(context) }) {
                     Text("Test alarm in 1 minute")

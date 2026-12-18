@@ -83,6 +83,38 @@ class AlarmRepository(context: Context) {
         s.copy(alarms = s.alarms.map { if (it.id == id) it.copy(label = label) else it })
     }
 
+    fun updateAlarmSound(id: String, soundUri: String?) = update { s ->
+        s.copy(alarms = s.alarms.map { if (it.id == id) it.copy(soundUri = soundUri) else it })
+    }
+
+    // ---- one-off / nap alarms ----
+    fun addOneOff(epochMillis: Long, label: String = "Nap") = update { s ->
+        s.copy(oneOffs = s.oneOffs + OneOffAlarm(epochMillis = epochMillis, label = label))
+    }
+
+    fun removeOneOff(id: String) = update { s ->
+        s.copy(oneOffs = s.oneOffs.filterNot { it.id == id })
+    }
+
+    fun pruneOneOffs(nowMillis: Long) = update { s ->
+        s.copy(oneOffs = s.oneOffs.filter { it.epochMillis >= nowMillis })
+    }
+
+    // ---- anki decks ----
+    fun upsertAnkiDeck(deck: AnkiDeck) = update { s ->
+        s.copy(
+            ankiDecks = if (s.ankiDecks.any { it.id == deck.id }) {
+                s.ankiDecks.map { if (it.id == deck.id) deck else it }
+            } else {
+                s.ankiDecks + deck
+            }
+        )
+    }
+
+    fun deleteAnkiDeck(id: String) = update { s ->
+        s.copy(ankiDecks = s.ankiDecks.filterNot { it.id == id })
+    }
+
     // ---- profiles ----
     fun applyProfile(profile: Profile) = update { s ->
         s.copy(alarms = profile.entries.map { AlarmEntry(day = it.day, hour = it.hour, minute = it.minute) })

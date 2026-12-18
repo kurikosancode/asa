@@ -38,6 +38,9 @@ class AlarmService : Service() {
     private var snoozeCount: Int = 0
     private var endingExpected = false
     private var wakeLock: PowerManager.WakeLock? = null
+    private var oneOffId: String? = null
+    private var ringingStartedAt: Long = 0L
+    private var dismissedSuccessfully: Boolean = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -48,7 +51,9 @@ class AlarmService : Service() {
                 val id = intent.getStringExtra(AlarmReceiver.EXTRA_ID).orEmpty().ifEmpty { entryId }
                 val lbl = intent.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty().ifEmpty { label }
                 val count = intent.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, snoozeCount + 1)
+                val overrideMinutes = intent.getIntExtra(EXTRA_SNOOZE_OVERRIDE, -1)
                 val state = runBlocking { RepoHolder.repo.awaitLoaded() }
+                val minutes = if (overrideMinutes > 0) overrideMinutes else state.settings.snoozeMinutes
                 RepoHolder.repo.recordSnooze()
                 RepoHolder.repo.recordEvent(
                     RingEvent(
@@ -56,14 +61,15 @@ class AlarmService : Service() {
                         entryId = id,
                         label = lbl,
                         snoozeCount = count,
-                        detail = "Snoozed for ${state.settings.snoozeMinutes} min"
+                        detail = "Snoozed for $minutes min"
                     )
                 )
-                AlarmScheduler.scheduleSnooze(this, id, lbl, state.settings.snoozeMinutes, count)
+                AlarmScheduler.scheduleSnooze(this, id, lbl, minutes, count, oneOffId)
                 stopSelf()
             }
             ACTION_STOP -> {
                 endingExpected = true
+                dismissedSuccessfully = true
                 val type = intent.getStringExtra(EXTRA_CHALLENGE_TYPE).orEmpty()
                 RepoHolder.repo.recordEvent(
                     RingEvent(
@@ -80,17 +86,44 @@ class AlarmService : Service() {
                 )
                 stopSelf()
             }
-            else -> startAlarm(intent)
+            else -> {
+                if (intent == null) {
+                    // Restarted by system after being killed: re-ring with saved IDs if still active.
+                    if (entryId.isNotBlank() && !endingExpected) {
+                        val now = System.currentTimeMillis()
+                        val late = if (ringingStartedAt > 0) (now - ringingStartedAt) / 1000 else 0
+                        RepoHolder.repo.recordEvent(
+                            RingEvent(
+                                kind = RingKind.RING_STARTED, entryId = entryId, label = label,
+                                snoozeCount = snoozeCount,
+                                detail = "Service restarted by system (was killed ${late}s ago) — resuming ring"
+                            )
+                        )
+                        // Re-start playback with default handling; full re-init via startAlarm with synthetic intent.
+                        val synthetic = Intent(this, AlarmService::class.java)
+                            .setAction(ACTION_START)
+                            .putExtra(AlarmReceiver.EXTRA_ID, entryId)
+                            .putExtra(AlarmReceiver.EXTRA_LABEL, label)
+                            .putExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, snoozeCount)
+                            .putExtra(AlarmReceiver.EXTRA_ONEOFF_ID, oneOffId)
+                        startAlarm(synthetic)
+                    }
+                } else {
+                    startAlarm(intent)
+                }
+            }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun startAlarm(intent: Intent?) {
         endingExpected = false
+        ringingStartedAt = System.currentTimeMillis()
         entryId = intent?.getStringExtra(AlarmReceiver.EXTRA_ID).orEmpty()
         label = intent?.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty()
         snoozeCount = intent?.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, 0) ?: 0
         val scheduledAt = intent?.getLongExtra(AlarmReceiver.EXTRA_SCHEDULED_AT, 0L) ?: 0L
+        oneOffId = intent?.getStringExtra(AlarmReceiver.EXTRA_ONEOFF_ID)
 
         val state = runBlocking { RepoHolder.repo.awaitLoaded() }
         createChannel()
@@ -133,7 +166,7 @@ class AlarmService : Service() {
 
         startForeground(NOTIFICATION_ID, notification)
         acquireWakeLock()
-        AlarmRingState.set(RingingInfo(label = label, snoozeCount = snoozeCount, entryId = entryId))
+        AlarmRingState.set(RingingInfo(label = label, snoozeCount = snoozeCount, entryId = entryId, oneOffId = oneOffId))
         val lateDetail = if (scheduledAt > 0L) {
             val lateSec = (System.currentTimeMillis() - scheduledAt) / 1000
             if (lateSec > 2) "Fired ${lateSec}s late" else "Fired on time"
@@ -148,7 +181,8 @@ class AlarmService : Service() {
                 detail = lateDetail
             )
         )
-        playSound(state.settings.soundUri, state.settings.rampVolume)
+        val resolvedSound = AlarmScheduler.resolveSoundUri(state, entryId)
+        playSound(resolvedSound, state.settings.rampVolume)
         if (state.settings.vibrate) startVibration()
     }
 
@@ -244,6 +278,7 @@ class AlarmService : Service() {
     }
 
     override fun onDestroy() {
+        val wasRinging = entryId.isNotBlank() && ringingStartedAt > 0L
         AlarmRingState.clear()
         releaseWakeLock()
         if (!endingExpected && entryId.isNotBlank()) {
@@ -256,6 +291,12 @@ class AlarmService : Service() {
                     detail = "Ringing stopped without snooze/dismiss (service killed or crashed)"
                 )
             )
+            if (wasRinging) {
+                AlarmScheduler.scheduleWatchdogRetry(this, entryId, label, snoozeCount, oneOffId)
+            }
+        }
+        if (oneOffId != null && dismissedSuccessfully) {
+            RepoHolder.repo.removeOneOff(oneOffId!!)
         }
         rampJob?.cancel()
         runCatching {
@@ -277,5 +318,6 @@ class AlarmService : Service() {
         const val ACTION_SNOOZE = "com.asa.alarm.SNOOZE"
         const val ACTION_STOP = "com.asa.alarm.STOP"
         const val EXTRA_CHALLENGE_TYPE = "challenge_type"
+        const val EXTRA_SNOOZE_OVERRIDE = "snooze_override"
     }
 }

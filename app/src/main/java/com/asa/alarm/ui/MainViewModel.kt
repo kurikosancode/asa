@@ -39,6 +39,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateAlarmLabel(id: String, label: String) = repo.updateAlarmLabel(id, label)
 
+    fun updateAlarmSound(id: String, soundUri: String?) = repo.updateAlarmSound(id, soundUri)
+
+    fun addOneOff(epochMillis: Long, label: String = "Nap") {
+        repo.addOneOff(epochMillis, label)
+        AlarmScheduler.scheduleOneOff(getApplication(), epochMillis, label)
+        reschedule()
+    }
+
+    fun cancelOneOff(id: String) {
+        repo.removeOneOff(id)
+        reschedule()
+    }
+
+    fun pruneOneOffs() = repo.pruneOneOffs(System.currentTimeMillis())
+
+    fun upsertAnkiDeck(deck: com.asa.alarm.data.AnkiDeck) = repo.upsertAnkiDeck(deck)
+
+    fun deleteAnkiDeck(id: String) = repo.deleteAnkiDeck(id)
+
     fun applyProfile(profile: Profile) {
         repo.applyProfile(profile)
         reschedule()

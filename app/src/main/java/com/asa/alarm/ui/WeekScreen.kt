@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -34,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
@@ -56,19 +59,25 @@ import com.asa.alarm.data.nextDateForDay
 import com.asa.alarm.data.timeText
 import kotlinx.coroutines.delay
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 @Composable
 fun WeekScreen(state: AppState, vm: MainViewModel, onEditDay: (Int) -> Unit) {
+    val strings = LocalStrings.current
+    val use24h = state.settings.use24h
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
+        vm.pruneOneOffs()
         while (true) {
             now = LocalDateTime.now()
             delay(30_000)
         }
     }
-    val next = remember(state, now) { AlarmScheduler.nextAlarm(state, now) }
+    val next = remember(state, now) { AlarmScheduler.nextEffective(state, now) }
+    val missed = remember(state, now) { AlarmScheduler.missedYesterday(state) }
     val today = LocalDate.now()
     val todayDay = today.dayOfWeek.value - 1
     val todaySkipped = state.skips.any { it.day == todayDay && it.epochDay == today.toEpochDay() }
@@ -81,7 +90,7 @@ fun WeekScreen(state: AppState, vm: MainViewModel, onEditDay: (Int) -> Unit) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Next alarm",
+                    strings.nextAlarm,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -90,7 +99,7 @@ fun WeekScreen(state: AppState, vm: MainViewModel, onEditDay: (Int) -> Unit) {
                     val h = d.toHours()
                     val m = d.toMinutes() % 60
                     Text(
-                        timeText(next.entry.hour, next.entry.minute),
+                        timeText(next.entry.hour, next.entry.minute, use24h),
                         fontSize = 40.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -100,7 +109,7 @@ fun WeekScreen(state: AppState, vm: MainViewModel, onEditDay: (Int) -> Unit) {
                     )
                 } else {
                     Text(
-                        "No alarm set",
+                        strings.noAlarm,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -111,9 +120,27 @@ fun WeekScreen(state: AppState, vm: MainViewModel, onEditDay: (Int) -> Unit) {
                 TextButton(onClick = {
                     if (todaySkipped) vm.removeSkip(todayDay, today.toEpochDay())
                     else vm.addSkip(todayDay, today.toEpochDay())
-                }) { Text(if (todaySkipped) "Unskip today" else "Skip today") }
+                }) { Text(if (todaySkipped) strings.unskipToday else strings.skipToday) }
             }
         }
+        if (missed != null) {
+            val missedTime = Instant.ofEpochMilli(missed.scheduledMillis)
+                .atZone(ZoneId.systemDefault()).toLocalDateTime()
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                )
+            ) {
+                Text(
+                    "⚠️ ${missed.entryLabel} was scheduled for ${timeText(missedTime.hour, missedTime.minute, use24h)} but never rang. Check Settings → Permissions (battery).",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+        NapCard(state, vm, strings, use24h)
         HorizontalDivider()
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             for (day in 0..6) {
@@ -153,8 +180,8 @@ private fun DayRow(day: Int, state: AppState, vm: MainViewModel, onEditDay: (Int
                     }
                 }
                 Text(
-                    if (alarms.isEmpty()) "Off"
-                    else alarms.joinToString(" · ") { timeText(it.hour, it.minute) },
+                    if (alarms.isEmpty()) LocalStrings.current.off
+                    else alarms.joinToString(" · ") { timeText(it.hour, it.minute, state.settings.use24h) },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (alarms.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
                     else MaterialTheme.colorScheme.onSurface
@@ -173,7 +200,7 @@ private fun DayRow(day: Int, state: AppState, vm: MainViewModel, onEditDay: (Int
 
     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
         DropdownMenuItem(
-            text = { Text(if (skipped) "Unskip next alarm" else "Skip next alarm") },
+            text = { Text(if (skipped) LocalStrings.current.unskipNext else LocalStrings.current.skipNext) },
             onClick = {
                 if (skipped) vm.removeSkip(day, nextDate.toEpochDay())
                 else vm.addSkip(day, nextDate.toEpochDay())
@@ -181,7 +208,7 @@ private fun DayRow(day: Int, state: AppState, vm: MainViewModel, onEditDay: (Int
             }
         )
         DropdownMenuItem(
-            text = { Text("Edit alarms") },
+            text = { Text(LocalStrings.current.editAlarms) },
             onClick = {
                 menu = false
                 onEditDay(day)
@@ -197,6 +224,22 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
     var pickerFor by remember { mutableStateOf<AlarmEntry?>(null) }
     var adding by remember { mutableStateOf(false) }
     var labelFor by remember { mutableStateOf<AlarmEntry?>(null) }
+    var soundFor by remember { mutableStateOf<AlarmEntry?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val ringtoneLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val uri: android.net.Uri? = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                result.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI, android.net.Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                result.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            soundFor?.let { vm.updateAlarmSound(it.id, uri?.toString()) }
+            soundFor = null
+        }
+    }
     val alarms = state.alarms.filter { it.day == day }.sortedBy { it.hour * 60 + it.minute }
 
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
@@ -213,7 +256,7 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
                     Column {
                         TextButton(onClick = { pickerFor = alarm }) {
                             Text(
-                                timeText(alarm.hour, alarm.minute),
+                                timeText(alarm.hour, alarm.minute, state.settings.use24h),
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -231,6 +274,9 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
                     IconButton(onClick = { labelFor = alarm }) {
                         Icon(Icons.Filled.Edit, contentDescription = "Label")
                     }
+                    IconButton(onClick = { soundFor = alarm }) {
+                        Text("♪", fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
+                    }
                     Switch(checked = alarm.enabled, onCheckedChange = { vm.setEnabled(alarm.id, it) })
                     IconButton(onClick = { vm.deleteAlarm(alarm.id) }) {
                         Icon(Icons.Filled.Delete, contentDescription = "Delete")
@@ -240,10 +286,10 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
             TextButton(onClick = { adding = true }) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.height(18.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Add alarm")
+                Text(LocalStrings.current.addAlarm)
             }
             Spacer(Modifier.height(16.dp))
-            Text("Saved times", style = MaterialTheme.typography.titleSmall)
+            Text(LocalStrings.current.savedTimes, style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.savedTimes.forEach { st ->
@@ -251,8 +297,8 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
                         onClick = { vm.addAlarm(day, st.hour, st.minute) },
                         label = {
                             Text(
-                                if (st.label.isBlank()) timeText(st.hour, st.minute)
-                                else "${st.label} · ${timeText(st.hour, st.minute)}"
+                                if (st.label.isBlank()) timeText(st.hour, st.minute, state.settings.use24h)
+                                else "${st.label} · ${timeText(st.hour, st.minute, state.settings.use24h)}"
                             )
                         }
                     )
@@ -265,6 +311,7 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
                 initialHour = pickerFor?.hour ?: 7,
                 initialMinute = pickerFor?.minute ?: 0,
                 showSaveOption = adding,
+                use24h = state.settings.use24h,
                 onDismiss = {
                     pickerFor = null
                     adding = false
@@ -302,6 +349,62 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
                 }
             )
         }
+        soundFor?.let { alarm ->
+            AlertDialog(
+                onDismissRequest = { soundFor = null },
+                title = { Text("Alarm sound") },
+                text = {
+                    Column {
+                        TextButton(onClick = {
+                            vm.updateAlarmSound(alarm.id, null)
+                            soundFor = null
+                        }) { Text("Use global default") }
+                        TextButton(onClick = {
+                            val intent = android.content.Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALARM)
+                                putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Alarm sound")
+                            }
+                            ringtoneLauncher.launch(intent)
+                        }) { Text("Choose system sound…") }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { soundFor = null }) { Text("Cancel") }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun NapCard(state: AppState, vm: MainViewModel, strings: UiStrings, use24h: Boolean) {
+    val nextNap = remember(state) { AlarmScheduler.nextOneOff(state) }
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Nap / one-off", style = MaterialTheme.typography.titleSmall)
+            if (nextNap == null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { vm.addOneOff(System.currentTimeMillis() + 20 * 60_000L, "Nap") }) { Text("20 min") }
+                    OutlinedButton(onClick = { vm.addOneOff(System.currentTimeMillis() + 30 * 60_000L, "Nap") }) { Text("30 min") }
+                    OutlinedButton(onClick = { vm.addOneOff(System.currentTimeMillis() + 60 * 60_000L, "Nap") }) { Text("1 hour") }
+                }
+            } else {
+                val t = Instant.ofEpochMilli(nextNap.epochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${nextNap.label} · ${timeText(t.hour, t.minute, use24h)}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { vm.cancelOneOff(nextNap.id) }) { Text("Cancel") }
+                }
+            }
+        }
     }
 }
 
@@ -312,10 +415,11 @@ fun TimePickerDialog(
     initialHour: Int,
     initialMinute: Int,
     showSaveOption: Boolean,
+    use24h: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (Int, Int, String?) -> Unit
 ) {
-    val timeState = rememberTimePickerState(initialHour = initialHour, initialMinute = initialMinute, is24Hour = false)
+    val timeState = rememberTimePickerState(initialHour = initialHour, initialMinute = initialMinute, is24Hour = use24h)
     var save by remember { mutableStateOf(false) }
     var label by remember { mutableStateOf("") }
     AlertDialog(

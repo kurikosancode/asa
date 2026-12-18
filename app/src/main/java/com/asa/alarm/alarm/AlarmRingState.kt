@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.StateFlow
 data class RingingInfo(
     val label: String = "",
     val snoozeCount: Int = 0,
-    val entryId: String = ""
+    val entryId: String = "",
+    val oneOffId: String? = null
 )
 
 /** In-process signal that an alarm is currently ringing, so the main UI can show a stop control. */

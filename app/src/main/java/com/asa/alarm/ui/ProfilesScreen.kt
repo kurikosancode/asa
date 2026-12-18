@@ -72,7 +72,7 @@ fun ProfilesScreen(
                     val summary = (0..6).mapNotNull { day ->
                         profile.entries.filter { it.day == day }
                             .minByOrNull { it.hour * 60 + it.minute }
-                            ?.let { "${DAY_SHORT[day]} ${timeText(it.hour, it.minute)}" }
+                            ?.let { "${DAY_SHORT[day]} ${timeText(it.hour, it.minute, state.settings.use24h)}" }
                     }
                     Text(
                         if (summary.isEmpty()) "No alarms" else summary.joinToString("  "),
@@ -131,7 +131,7 @@ fun ProfileEditorSheet(profile: Profile?, vm: MainViewModel, onClose: () -> Unit
                     Text(DAY_FULL[day], Modifier.weight(1f))
                     Text(
                         if (dayEntries.isEmpty()) "Off"
-                        else dayEntries.joinToString(" · ") { timeText(it.hour, it.minute) },
+                        else dayEntries.joinToString(" · ") { timeText(it.hour, it.minute, false) },
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (dayEntries.isNotEmpty()) {

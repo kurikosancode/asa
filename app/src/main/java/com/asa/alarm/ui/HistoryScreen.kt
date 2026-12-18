@@ -31,6 +31,15 @@ import java.util.Locale
 private val EVENT_TIME = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm:ss", Locale.US)
 private val SCHEDULED_TIME = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.US)
 
+fun kindLabelJa(kind: RingKind): String = when (kind) {
+    RingKind.SCHEDULED -> "予定"
+    RingKind.RING_STARTED -> "鳴った"
+    RingKind.SOUND_FAILED -> "音声エラー"
+    RingKind.SNOOZED -> "スヌーズ"
+    RingKind.DISMISSED -> "解除"
+    RingKind.SERVICE_ENDED -> "強制終了"
+}
+
 private fun kindLabel(kind: RingKind): String = when (kind) {
     RingKind.SCHEDULED -> "Scheduled"
     RingKind.RING_STARTED -> "Alarm rang"
@@ -52,13 +61,14 @@ private fun kindColor(kind: RingKind): Color = when (kind) {
 
 @Composable
 fun HistoryScreen(state: AppState, vm: MainViewModel) {
+    val japaneseUi = state.settings.japaneseUi
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "History",
+                if (japaneseUi) "履歴" else "History",
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.weight(1f)
             )
@@ -83,7 +93,7 @@ fun HistoryScreen(state: AppState, vm: MainViewModel) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(state.history, key = { it.id }) { event ->
-                    HistoryItem(event)
+                    HistoryItem(event, japaneseUi)
                 }
             }
         }
@@ -91,13 +101,13 @@ fun HistoryScreen(state: AppState, vm: MainViewModel) {
 }
 
 @Composable
-private fun HistoryItem(event: RingEvent) {
+private fun HistoryItem(event: RingEvent, japaneseUi: Boolean = false) {
     val time = Instant.ofEpochMilli(event.epochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    kindLabel(event.kind),
+                    if (japaneseUi) kindLabelJa(event.kind) else kindLabel(event.kind),
                     fontWeight = FontWeight.Bold,
                     color = kindColor(event.kind),
                     modifier = Modifier.weight(1f)

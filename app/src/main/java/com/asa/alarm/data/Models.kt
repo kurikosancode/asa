@@ -9,10 +9,14 @@ val DAY_FULL = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "S
 
 fun newId(): String = UUID.randomUUID().toString()
 
-fun timeText(hour: Int, minute: Int): String {
-    val h = ((hour + 11) % 12) + 1
-    val suffix = if (hour < 12) "AM" else "PM"
-    return "%d:%02d %s".format(h, minute, suffix)
+fun timeText(hour: Int, minute: Int, use24h: Boolean = false): String {
+    return if (use24h) {
+        "%02d:%02d".format(hour, minute)
+    } else {
+        val h = ((hour + 11) % 12) + 1
+        val suffix = if (hour < 12) "AM" else "PM"
+        "%d:%02d %s".format(h, minute, suffix)
+    }
 }
 
 fun nextDateForDay(day: Int, from: LocalDate): LocalDate {
@@ -28,7 +32,8 @@ data class AlarmEntry(
     val hour: Int,
     val minute: Int,
     val enabled: Boolean = true,
-    val label: String = ""
+    val label: String = "",
+    val soundUri: String? = null
 )
 
 @Serializable
@@ -50,6 +55,26 @@ data class SavedTime(
 enum class ChallengeType { PHRASE, MATH, HOLD, SHAKE, JAPANESE }
 
 @Serializable
+data class OneOffAlarm(
+    val id: String = newId(),
+    val epochMillis: Long,
+    val label: String = "Nap"
+)
+
+@Serializable
+data class AnkiCard(val front: String, val back: String)
+
+@Serializable
+data class AnkiDeck(
+    val id: String = newId(),
+    val name: String = "",
+    val frontField: Int = 0,
+    val backField: Int = 1,
+    val mode: String = "TYPE",
+    val cards: List<AnkiCard> = emptyList()
+)
+
+@Serializable
 data class Settings(
     val snoozeMinutes: Int = 5,
     val challenges: List<ChallengeType> = listOf(ChallengeType.PHRASE, ChallengeType.JAPANESE),
@@ -58,7 +83,15 @@ data class Settings(
     val vibrate: Boolean = true,
     val japaneseLevel: String = "N5",
     val japaneseQuestions: Int = 1,
-    val wizardDone: Boolean = false
+    val wizardDone: Boolean = false,
+    val use24h: Boolean = false,
+    val accent: String = "BLUE",
+    val japaneseUi: Boolean = false,
+    val mercyRule: Boolean = true,
+    val snoozePresets: List<Int> = listOf(5, 10, 15),
+    val japaneseSource: String = "BUILTIN",
+    val ankiDeckId: String? = null,
+    val japaneseReverse: Boolean = false
 )
 
 @Serializable
@@ -94,7 +127,9 @@ data class AppState(
     val settings: Settings = Settings(),
     val skips: List<SkipItem> = emptyList(),
     val stats: Stats = Stats(),
-    val history: List<RingEvent> = emptyList()
+    val history: List<RingEvent> = emptyList(),
+    val oneOffs: List<OneOffAlarm> = emptyList(),
+    val ankiDecks: List<AnkiDeck> = emptyList()
 ) {
     companion object {
         fun defaults(): AppState = AppState(

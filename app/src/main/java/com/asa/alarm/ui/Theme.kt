@@ -7,8 +7,15 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val Light = lightColorScheme(
-    primary = Color(0xFF3568A8),
+enum class Accent(val light: Color, val dark: Color, val label: String, val labelJa: String) {
+    BLUE(Color(0xFF3568A8), Color(0xFF9CBFF0), "Blue", "青"),
+    TEAL(Color(0xFF0F766E), Color(0xFF5EEAD4), "Teal", "緑"),
+    PLUM(Color(0xFF7E3A8A), Color(0xFFD8B4FE), "Plum", "紫"),
+    SLATE(Color(0xFF475569), Color(0xFFCBD5E1), "Slate", "灰")
+}
+
+private fun light(accent: Accent) = lightColorScheme(
+    primary = accent.light,
     onPrimary = Color.White,
     primaryContainer = Color(0xFFD8E7FA),
     onPrimaryContainer = Color(0xFF0A2547),
@@ -21,8 +28,8 @@ private val Light = lightColorScheme(
     secondary = Color(0xFF3E7A5E)
 )
 
-private val Dark = darkColorScheme(
-    primary = Color(0xFF9CBFF0),
+private fun dark(accent: Accent) = darkColorScheme(
+    primary = accent.dark,
     onPrimary = Color(0xFF0A2547),
     background = Color(0xFF121417),
     onBackground = Color(0xFFE7E9EC),
@@ -34,6 +41,10 @@ private val Dark = darkColorScheme(
 )
 
 @Composable
-fun AsaTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
+fun AsaTheme(
+    dark: Boolean = isSystemInDarkTheme(),
+    accent: Accent = Accent.BLUE,
+    content: @Composable () -> Unit
+) {
+    MaterialTheme(colorScheme = if (dark) dark(accent) else light(accent), content = content)
 }

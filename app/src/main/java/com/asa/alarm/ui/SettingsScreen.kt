@@ -1,5 +1,8 @@
 package com.asa.alarm.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -7,6 +10,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -35,9 +39,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -65,6 +72,8 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
     val context = LocalContext.current
     val perms = rememberAlarmPermissions()
     val scope = rememberCoroutineScope()
+    var showAnkiImport by remember { mutableStateOf(false) }
+    var editingAnki by remember { mutableStateOf<com.asa.alarm.data.AnkiDeck?>(null) }
 
     val audio = remember { context.getSystemService(AudioManager::class.java) }
     var alarmVol by remember { mutableIntStateOf(audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: 0) }
@@ -153,8 +162,32 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
             .verticalScroll(rememberScrollState())
             .padding(20.dp)
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        val ja = state.settings.japaneseUi
+        Text(if (ja) "設定" else "Settings", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(16.dp))
+
+        Text(if (ja) "外観" else "Appearance", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (ja) "24時間表記" else "24-hour time", Modifier.weight(1f))
+            Switch(checked = state.settings.use24h, onCheckedChange = { on -> vm.updateSettings { it.copy(use24h = on) } })
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (ja) "日本語UI" else "Japanese UI", Modifier.weight(1f))
+            Switch(checked = state.settings.japaneseUi, onCheckedChange = { on -> vm.updateSettings { it.copy(japaneseUi = on) } })
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (ja) "アクセント色" else "Accent color", Modifier.weight(1f))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Accent.entries.forEach { acc ->
+                    FilterChip(
+                        selected = state.settings.accent == acc.name,
+                        onClick = { vm.updateSettings { it.copy(accent = acc.name) } },
+                        label = { Text(if (ja) acc.labelJa else acc.label) }
+                    )
+                }
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
         Text("Alarm", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -193,6 +226,33 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
                 alarmVol = audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: alarmVol
             }) { Text("+") }
             TextButton(onClick = { previewSound() }) { Text("Preview") }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Snooze presets (ringing screen)", Modifier.weight(1f))
+            Text(
+                state.settings.snoozePresets.joinToString(", ") { "$it" } + " min",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1, 3, 5, 10, 15, 20, 30).forEach { m ->
+                val selected = m in state.settings.snoozePresets
+                FilterChip(
+                    selected = selected,
+                    onClick = {
+                        vm.updateSettings { s ->
+                            val list = if (selected) s.snoozePresets - m else (s.snoozePresets + m).sorted()
+                            s.copy(snoozePresets = if (list.isEmpty()) s.snoozePresets else list)
+                        }
+                    },
+                    label = { Text("$m min") }
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Mercy rule (cap challenge difficulty after 3 snoozes)", Modifier.weight(1f))
+            Switch(checked = state.settings.mercyRule, onCheckedChange = { on -> vm.updateSettings { it.copy(mercyRule = on) } })
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Test alarm in 1 minute", Modifier.weight(1f))
@@ -248,6 +308,43 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
                     vm.updateSettings { it.copy(japaneseQuestions = (it.japaneseQuestions + 1).coerceAtMost(5)) }
                 }) { Text("+") }
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Japanese source", Modifier.weight(1f))
+                FilterChip(selected = state.settings.japaneseSource == "BUILTIN", onClick = { vm.updateSettings { it.copy(japaneseSource = "BUILTIN") } }, label = { Text("Built-in N5/N4") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(selected = state.settings.japaneseSource == "ANKI", onClick = { vm.updateSettings { it.copy(japaneseSource = "ANKI") } }, label = { Text("My Anki deck") })
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Reverse quiz (meaning → word)", Modifier.weight(1f))
+                Switch(checked = state.settings.japaneseReverse, onCheckedChange = { on -> vm.updateSettings { it.copy(japaneseReverse = on) } })
+            }
+        }
+        if (ChallengeType.JAPANESE in state.settings.challenges) {
+            Text("Anki decks", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(8.dp))
+            state.ankiDecks.forEach { deck ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(deck.name)
+                        Text(
+                            "${deck.cards.size} cards · ${if (deck.mode == "CHOICE") "Multiple choice" else "Type answer"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (state.settings.ankiDeckId == deck.id) {
+                        Text("Active", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    } else {
+                        TextButton(onClick = { vm.updateSettings { it.copy(ankiDeckId = deck.id, japaneseSource = "ANKI") } }) { Text("Use") }
+                    }
+                    TextButton(onClick = { editingAnki = deck; showAnkiImport = true }) { Text("Edit") }
+                    TextButton(onClick = {
+                        vm.deleteAnkiDeck(deck.id)
+                        if (state.settings.ankiDeckId == deck.id) vm.updateSettings { it.copy(ankiDeckId = null) }
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+            OutlinedButton(onClick = { editingAnki = null; showAnkiImport = true }) { Text("Import Anki deck…") }
         }
 
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
@@ -305,6 +402,7 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
         Text("Stats", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        StatsChart(state)
         Text("Dismissed ${state.stats.dismissals} · Snoozed ${state.stats.snoozes}")
         state.stats.byChallenge.forEach { (name, count) ->
             val label = runCatching { CHALLENGE_LABELS[ChallengeType.valueOf(name)] }.getOrNull() ?: name
@@ -317,6 +415,25 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
         if (state.stats.dismissals > 0 || state.stats.snoozes > 0) {
             TextButton(onClick = { vm.resetStats() }) { Text("Reset stats") }
         }
+
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+        Text("Diagnostics", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        TextButton(onClick = {
+            val last = state.history.take(8).joinToString("\n") { "- ${it.kind} ${java.time.Instant.ofEpochMilli(it.epochMillis)} ${it.detail}" }
+            val text = """
+                Asa diagnostics
+                Notifications: ${perms.notifications}
+                Exact alarms: ${perms.exactAlarms}
+                Full-screen: ${perms.fullScreen}
+                Battery unrestricted: ${perms.batteryUnrestricted}
+                Next: ${AlarmScheduler.nextEffective(state)?.let { timeText(it.entry.hour, it.entry.minute, state.settings.use24h) } ?: "none"}
+                Last events:
+                $last
+            """.trimIndent()
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Asa diagnostics", text))
+        }) { Text("Copy diagnostics to clipboard") }
 
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
@@ -333,12 +450,58 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
         PermissionRow("Notifications", perms.notifications, "Allow", perms.requestNotifications)
         PermissionRow("Exact alarms", perms.exactAlarms, "Open settings", perms.openExactAlarmSettings)
         PermissionRow("Full-screen alarms", perms.fullScreen, "Open settings", perms.openFullScreenSettings)
+        PermissionRow("Battery · Unrestricted", perms.batteryUnrestricted, "Open settings", perms.openBatterySettings)
 
         Spacer(Modifier.height(24.dp))
         Text(
-            "Asa · wake up your way",
+            if (ja) "Asa · 起きる" else "Asa · wake up your way",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+    if (showAnkiImport) {
+        AnkiImportDialog(existing = editingAnki, vm = vm) {
+            showAnkiImport = false
+            editingAnki = null
+        }
+    }
+}
+
+@Composable
+private fun StatsChart(state: AppState) {
+    val events = state.history.filter {
+        it.kind == com.asa.alarm.data.RingKind.SNOOZED || it.kind == com.asa.alarm.data.RingKind.RING_STARTED
+    }
+    if (events.isEmpty()) return
+    val days = (6 downTo 0).map { offset ->
+        val d = java.time.LocalDate.now().minusDays(offset.toLong())
+        events.count {
+            val dt = java.time.Instant.ofEpochMilli(it.epochMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            dt == d
+        }
+    }
+    val max = days.maxOrNull()?.coerceAtLeast(1) ?: 1
+    val primary = MaterialTheme.colorScheme.primary
+    Column {
+        Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+            val barW = size.width / 7f
+            days.forEachIndexed { i, count ->
+                val h = (count.toFloat() / max) * size.height
+                drawRect(
+                    color = primary,
+                    topLeft = Offset(i * barW + 4f, size.height - h),
+                    size = Size(barW - 8f, h)
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").let { labels ->
+                val todayIdx = java.time.LocalDate.now().dayOfWeek.value - 1
+                (6 downTo 0).forEach { offset ->
+                    val idx = (todayIdx - offset + 7) % 7
+                    Text(labels[idx], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
     }
 }

@@ -1,9 +1,17 @@
 package com.asa.alarm.challenge
 
+import com.asa.alarm.data.AnkiCard
 import com.asa.alarm.data.ChallengeType
 import kotlin.random.Random
 
 data class JaWord(val kana: String, val romaji: String, val meaning: String)
+
+data class AnkiQuestion(
+    val prompt: String,
+    val answer: String,
+    val hint: String = "",
+    val choices: List<String> = emptyList()
+)
 
 data class Challenge(
     val type: ChallengeType,
@@ -12,7 +20,8 @@ data class Challenge(
     val hint: String = "",
     val holdSeconds: Int = 5,
     val shakeCount: Int = 10,
-    val jaQuestions: List<JaWord> = emptyList()
+    val jaQuestions: List<JaWord> = emptyList(),
+    val ankiQuestions: List<AnkiQuestion> = emptyList()
 )
 
 val JA_N5 = listOf(
@@ -107,10 +116,15 @@ fun generateChallenge(
     types: List<ChallengeType>,
     snoozeCount: Int,
     japaneseLevel: String = "N5",
-    japaneseQuestions: Int = 1
+    japaneseQuestions: Int = 1,
+    mercyRule: Boolean = true,
+    ankiCards: List<AnkiCard> = emptyList(),
+    ankiMode: String = "TYPE",
+    japaneseReverse: Boolean = false
 ): Challenge {
     val type = if (types.isEmpty()) ChallengeType.PHRASE else types.random()
-    val level = snoozeCount + 1
+    val uncapped = snoozeCount + 1
+    val level = if (mercyRule) uncapped.coerceAtMost(3) else uncapped
     return when (type) {
         ChallengeType.PHRASE -> {
             val words = PHRASES.random().split(" ")
@@ -127,9 +141,30 @@ fun generateChallenge(
         ChallengeType.HOLD -> Challenge(type = type, holdSeconds = 4 + level * 3)
         ChallengeType.SHAKE -> Challenge(type = type, shakeCount = 8 + level * 4)
         ChallengeType.JAPANESE -> {
-            val pool = if (japaneseLevel == "N4") JA_N4 else JA_N5
-            val questions = List(japaneseQuestions.coerceIn(1, 5)) { pool.random() }
-            Challenge(type = type, jaQuestions = questions)
+            if (ankiCards.isNotEmpty()) {
+                val count = japaneseQuestions.coerceIn(1, 5)
+                val picked = ankiCards.shuffled().take(count)
+                val qs = picked.map { card ->
+                    val prompt: String
+                    val answer: String
+                    if (japaneseReverse) {
+                        prompt = card.front
+                        answer = card.back
+                    } else {
+                        prompt = card.front
+                        answer = card.back
+                    }
+                    val choices = if (ankiMode == "CHOICE") {
+                        (listOf(answer) + ankiCards.filter { it.back != answer }.shuffled().take(3).map { it.back }).shuffled()
+                    } else emptyList()
+                    AnkiQuestion(prompt = prompt, answer = answer, choices = choices)
+                }
+                Challenge(type = type, ankiQuestions = qs)
+            } else {
+                val pool = if (japaneseLevel == "N4") JA_N4 else JA_N5
+                val questions = List(japaneseQuestions.coerceIn(1, 5)) { pool.random() }
+                Challenge(type = type, jaQuestions = questions)
+            }
         }
     }
 }

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,9 +37,11 @@ data class AlarmPermissions(
     val notifications: Boolean,
     val exactAlarms: Boolean,
     val fullScreen: Boolean,
+    val batteryUnrestricted: Boolean,
     val requestNotifications: () -> Unit,
     val openExactAlarmSettings: () -> Unit,
-    val openFullScreenSettings: () -> Unit
+    val openFullScreenSettings: () -> Unit,
+    val openBatterySettings: () -> Unit
 )
 
 @Composable
@@ -66,12 +69,17 @@ fun rememberAlarmPermissions(): AlarmPermissions {
         Build.VERSION.SDK_INT < 34 ||
             context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() == true
     }
+    val batteryUnrestricted = remember(refresh) {
+        val pm = context.getSystemService(PowerManager::class.java)
+        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
 
     return AlarmPermissions(
         notifications = notifGranted,
         exactAlarms = exactGranted,
         fullScreen = fsiGranted,
+        batteryUnrestricted = batteryUnrestricted,
         requestNotifications = {
             if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         },
@@ -91,6 +99,13 @@ fun rememberAlarmPermissions(): AlarmPermissions {
                         Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))
                     )
                 }
+            }
+        },
+        openBatterySettings = {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                )
             }
         }
     )

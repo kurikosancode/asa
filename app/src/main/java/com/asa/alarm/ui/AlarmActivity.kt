@@ -16,8 +16,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,8 +99,8 @@ class AlarmActivity : ComponentActivity() {
                 AlarmScreen(
                     label = label,
                     snoozeCount = snoozeCount,
-                    onSnooze = {
-                        snooze()
+                    onSnooze = { minutes ->
+                        snooze(minutes)
                         finish()
                     },
                     onDismiss = { type ->
@@ -117,17 +119,17 @@ class AlarmActivity : ComponentActivity() {
         recreate()
     }
 
-    private fun snooze() {
-        startService(
-            Intent(this, AlarmService::class.java)
-                .setAction(AlarmService.ACTION_SNOOZE)
-                .putExtra(AlarmReceiver.EXTRA_ID, intent.getStringExtra(AlarmReceiver.EXTRA_ID).orEmpty())
-                .putExtra(AlarmReceiver.EXTRA_LABEL, intent.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty())
-                .putExtra(
-                    AlarmReceiver.EXTRA_SNOOZE_COUNT,
-                    intent.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, 0) + 1
-                )
-        )
+    private fun snooze(minutes: Int?) {
+        val i = Intent(this, AlarmService::class.java)
+            .setAction(AlarmService.ACTION_SNOOZE)
+            .putExtra(AlarmReceiver.EXTRA_ID, intent.getStringExtra(AlarmReceiver.EXTRA_ID).orEmpty())
+            .putExtra(AlarmReceiver.EXTRA_LABEL, intent.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty())
+            .putExtra(
+                AlarmReceiver.EXTRA_SNOOZE_COUNT,
+                intent.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, 0) + 1
+            )
+        if (minutes != null) i.putExtra(AlarmService.EXTRA_SNOOZE_OVERRIDE, minutes)
+        startService(i)
     }
 
     private fun dismiss(typeName: String) {
@@ -149,10 +151,21 @@ class AlarmActivity : ComponentActivity() {
 }
 
 @Composable
-fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: () -> Unit, onDismiss: (ChallengeType) -> Unit) {
-    val settings = RepoHolder.repo.state.collectAsStateWithLifecycle().value.settings
+fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDismiss: (ChallengeType) -> Unit) {
+    val fullState = RepoHolder.repo.state.collectAsStateWithLifecycle().value
+    val settings = fullState.settings
+    val ankiCards = if (settings.japaneseSource == "ANKI") {
+        fullState.ankiDecks.firstOrNull { it.id == settings.ankiDeckId }?.cards ?: emptyList()
+    } else emptyList()
+    val ankiMode = fullState.ankiDecks.firstOrNull { it.id == settings.ankiDeckId }?.mode ?: "TYPE"
     val challenge = remember(snoozeCount) {
-        generateChallenge(settings.challenges, snoozeCount, settings.japaneseLevel, settings.japaneseQuestions)
+        generateChallenge(
+            settings.challenges, snoozeCount, settings.japaneseLevel, settings.japaneseQuestions,
+            mercyRule = settings.mercyRule,
+            ankiCards = ankiCards,
+            ankiMode = ankiMode,
+            japaneseReverse = settings.japaneseReverse
+        )
     }
     var time by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) {
@@ -172,7 +185,7 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: () -> Unit, onDismiss
         ) {
             Spacer(Modifier.height(24.dp))
             Text(
-                timeText(time.hour, time.minute),
+                timeText(time.hour, time.minute, settings.use24h),
                 fontSize = 64.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
@@ -192,10 +205,19 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: () -> Unit, onDismiss
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 ChallengeContent(challenge, onSolved = { onDismiss(challenge.type) })
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                settings.snoozePresets.forEach { preset ->
+                    OutlinedButton(
+                        onClick = { onSnooze(preset) },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    ) { Text("Snooze $preset min") }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             OutlinedButton(
-                onClick = onSnooze,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-            ) { Text("Snooze ${settings.snoozeMinutes} min") }
+                onClick = { onSnooze(null) },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White.copy(alpha = 0.7f))
+            ) { Text("Snooze ${settings.snoozeMinutes} min (default)") }
         }
     }
 }
@@ -216,7 +238,10 @@ private fun ChallengeContent(challenge: Challenge, onSolved: () -> Unit) {
             onSolved = onSolved,
             numeric = true
         )
-        ChallengeType.JAPANESE -> JapaneseChallenge(challenge.jaQuestions, onSolved)
+        ChallengeType.JAPANESE -> {
+            if (challenge.ankiQuestions.isEmpty()) JapaneseChallenge(challenge.jaQuestions, onSolved)
+            else AnkiChallenge(challenge.ankiQuestions, onSolved)
+        }
         ChallengeType.HOLD -> HoldChallenge(challenge.holdSeconds, onSolved)
         ChallengeType.SHAKE -> ShakeChallenge(challenge.shakeCount, onSolved)
     }
@@ -281,6 +306,68 @@ private fun JapaneseChallenge(questions: List<JaWord>, onSolved: () -> Unit) {
                 }
             }
         ) { Text(if (index == questions.lastIndex) "Unlock" else "Next") }
+        if (error) {
+            Spacer(Modifier.height(8.dp))
+            Text("Not quite - try again", color = Color(0xFFFF6B6B))
+        }
+    }
+}
+
+@Composable
+private fun AnkiChallenge(questions: List<com.asa.alarm.challenge.AnkiQuestion>, onSolved: () -> Unit) {
+    var index by remember { mutableIntStateOf(0) }
+    var input by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    val question = questions.getOrNull(index) ?: return onSolved()
+    val isChoice = question.choices.isNotEmpty()
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        if (questions.size > 1) {
+            Text(
+                "${index + 1} / ${questions.size}",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        Text(
+            question.prompt,
+            fontSize = 36.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        if (isChoice) {
+            question.choices.forEach { choice ->
+                Button(
+                    onClick = {
+                        error = false
+                        if (choice == question.answer) {
+                            if (index == questions.lastIndex) onSolved() else { index++; input = "" }
+                        } else error = true
+                    },
+                    modifier = Modifier.fillMaxWidth(0.85f).padding(vertical = 4.dp)
+                ) { Text(choice) }
+            }
+        } else {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it; error = false },
+                singleLine = true,
+                isError = error,
+                modifier = Modifier.fillMaxWidth(0.85f),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = MaterialTheme.colorScheme.primary, unfocusedBorderColor = Color.White.copy(alpha = 0.3f), cursorColor = MaterialTheme.colorScheme.primary)
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = {
+                    if (normalizeRomaji(input) == normalizeRomaji(question.answer)) {
+                        if (index == questions.lastIndex) onSolved() else { index++; input = ""; error = false }
+                    } else error = true
+                }
+            ) { Text(if (index == questions.lastIndex) "Unlock" else "Next") }
+        }
         if (error) {
             Spacer(Modifier.height(8.dp))
             Text("Not quite - try again", color = Color(0xFFFF6B6B))
