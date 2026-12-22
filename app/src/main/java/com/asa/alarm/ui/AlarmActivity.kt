@@ -24,13 +24,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,19 +53,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asa.alarm.alarm.AlarmReceiver
 import com.asa.alarm.alarm.AlarmService
@@ -98,7 +88,10 @@ class AlarmActivity : ComponentActivity() {
                     android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
-        dismissKeyguardIfNeeded()
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (keyguard?.isKeyguardLocked == true) {
+            keyguard.requestDismissKeyguard(this, null)
+        }
         val label = intent.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty()
         val snoozeCount = intent.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, 0)
         setContent {
@@ -124,23 +117,6 @@ class AlarmActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         recreate()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        // Retry after returning from a credential prompt: the keyboard only
-        // becomes available once the keyguard is actually gone.
-        dismissKeyguardIfNeeded()
-    }
-
-    private fun dismissKeyguardIfNeeded() {
-        val keyguard = getSystemService(KeyguardManager::class.java) ?: return
-        if (keyguard.isKeyguardLocked) {
-            keyguard.requestDismissKeyguard(
-                this,
-                object : KeyguardManager.KeyguardDismissCallback() {}
-            )
-        }
     }
 
     private fun snooze(minutes: Int?) {
@@ -191,20 +167,6 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
             japaneseReverse = settings.japaneseReverse
         )
     }
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var keyguardLocked by remember {
-        mutableStateOf(context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true)
-    }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                keyguardLocked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
     var time by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -218,7 +180,7 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
         )
     ) {
         Column(
-            Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(24.dp),
+            Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(24.dp))
@@ -239,18 +201,9 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
             }
             Spacer(Modifier.height(32.dp))
             Text("To dismiss, complete this:", color = Color.White.copy(alpha = 0.6f))
-            if (keyguardLocked) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Phone locked — type with the keys below (system keyboard is unavailable here).",
-                    color = Color(0xFFFFC46B),
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center
-                )
-            }
             Spacer(Modifier.height(12.dp))
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                ChallengeContent(challenge, keyguardLocked, onSolved = { onDismiss(challenge.type) })
+                ChallengeContent(challenge, onSolved = { onDismiss(challenge.type) })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 settings.snoozePresets.forEach { preset ->
@@ -270,41 +223,35 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
 }
 
 @Composable
-private fun ChallengeContent(challenge: Challenge, useKeypad: Boolean, onSolved: () -> Unit) {
+private fun ChallengeContent(challenge: Challenge, onSolved: () -> Unit) {
     when (challenge.type) {
         ChallengeType.PHRASE -> TextChallenge(
             prompt = challenge.prompt,
             hint = "Type it exactly",
             check = { it.trim().equals(challenge.answer, ignoreCase = true) },
-            onSolved = onSolved,
-            useKeypad = useKeypad
+            onSolved = onSolved
         )
         ChallengeType.MATH -> TextChallenge(
             prompt = challenge.prompt,
             hint = "Type the result",
             check = { it.trim() == challenge.answer },
             onSolved = onSolved,
-            numeric = true,
-            useKeypad = useKeypad
+            numeric = true
         )
         ChallengeType.JAPANESE -> {
-            if (challenge.ankiQuestions.isEmpty()) JapaneseChallenge(challenge.jaQuestions, challenge.reverse, useKeypad, onSolved)
-            else AnkiChallenge(challenge.ankiQuestions, useKeypad, onSolved)
+            if (challenge.ankiQuestions.isEmpty()) JapaneseChallenge(challenge.jaQuestions, challenge.reverse, onSolved)
+            else AnkiChallenge(challenge.ankiQuestions, onSolved)
         }
         ChallengeType.HOLD -> HoldChallenge(challenge.holdSeconds, onSolved)
         ChallengeType.SHAKE -> ShakeChallenge(challenge.shakeCount, onSolved)
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun JapaneseChallenge(questions: List<JaWord>, reverse: Boolean = false, useKeypad: Boolean = false, onSolved: () -> Unit) {
+private fun JapaneseChallenge(questions: List<JaWord>, reverse: Boolean = false, onSolved: () -> Unit) {
     var index by remember { mutableIntStateOf(0) }
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
-    val focusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) { if (!useKeypad) { focusRequester.requestFocus(); keyboardController?.show() } }
     val question = questions.getOrNull(index) ?: return onSolved()
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -326,29 +273,23 @@ private fun JapaneseChallenge(questions: List<JaWord>, reverse: Boolean = false,
         Spacer(Modifier.height(4.dp))
         Text(if (reverse) "type the romaji" else "${question.meaning} · type the romaji", color = Color.White.copy(alpha = 0.55f))
         Spacer(Modifier.height(20.dp))
-        if (useKeypad) {
-            LockInputDisplay(input, "type the romaji")
-            Spacer(Modifier.height(12.dp))
-            LockKeypad(numeric = false, onKey = { input += it; error = false }, onBackspace = { if (input.isNotEmpty()) input = input.dropLast(1); error = false })
-        } else {
-            OutlinedTextField(
-                value = input,
-                onValueChange = {
-                    input = it
-                    error = false
-                },
-                singleLine = true,
-                isError = error,
-                modifier = Modifier.fillMaxWidth(0.85f).focusRequester(focusRequester),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
-                    cursorColor = MaterialTheme.colorScheme.primary
-                )
+        OutlinedTextField(
+            value = input,
+            onValueChange = {
+                input = it
+                error = false
+            },
+            singleLine = true,
+            isError = error,
+            modifier = Modifier.fillMaxWidth(0.85f),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+                cursorColor = MaterialTheme.colorScheme.primary
             )
-        }
+        )
         Spacer(Modifier.height(16.dp))
         Button(
             onClick = {
@@ -372,17 +313,13 @@ private fun JapaneseChallenge(questions: List<JaWord>, reverse: Boolean = false,
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun AnkiChallenge(questions: List<com.asa.alarm.challenge.AnkiQuestion>, useKeypad: Boolean = false, onSolved: () -> Unit) {
+private fun AnkiChallenge(questions: List<com.asa.alarm.challenge.AnkiQuestion>, onSolved: () -> Unit) {
     var index by remember { mutableIntStateOf(0) }
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
-    val focusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
     val question = questions.getOrNull(index) ?: return onSolved()
     val isChoice = question.choices.isNotEmpty()
-    LaunchedEffect(Unit) { if (!isChoice && !useKeypad) { focusRequester.requestFocus(); keyboardController?.show() } }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         if (questions.size > 1) {
@@ -414,20 +351,14 @@ private fun AnkiChallenge(questions: List<com.asa.alarm.challenge.AnkiQuestion>,
                 ) { Text(choice) }
             }
         } else {
-            if (useKeypad) {
-                LockInputDisplay(input, "type the answer")
-                Spacer(Modifier.height(12.dp))
-                LockKeypad(numeric = false, onKey = { input += it; error = false }, onBackspace = { if (input.isNotEmpty()) input = input.dropLast(1); error = false })
-            } else {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it; error = false },
-                    singleLine = true,
-                    isError = error,
-                    modifier = Modifier.fillMaxWidth(0.85f).focusRequester(focusRequester),
-                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = MaterialTheme.colorScheme.primary, unfocusedBorderColor = Color.White.copy(alpha = 0.3f), cursorColor = MaterialTheme.colorScheme.primary)
-                )
-            }
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it; error = false },
+                singleLine = true,
+                isError = error,
+                modifier = Modifier.fillMaxWidth(0.85f),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = MaterialTheme.colorScheme.primary, unfocusedBorderColor = Color.White.copy(alpha = 0.3f), cursorColor = MaterialTheme.colorScheme.primary)
+            )
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = {
@@ -444,19 +375,14 @@ private fun AnkiChallenge(questions: List<com.asa.alarm.challenge.AnkiQuestion>,
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TextChallenge(
     prompt: String,
     hint: String,
     check: (String) -> Boolean,
     onSolved: () -> Unit,
-    numeric: Boolean = false,
-    useKeypad: Boolean = false
+    numeric: Boolean = false
 ) {
-    val focusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) { if (!useKeypad) { focusRequester.requestFocus(); keyboardController?.show() } }
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -470,30 +396,24 @@ private fun TextChallenge(
         Spacer(Modifier.height(4.dp))
         Text(hint, color = Color.White.copy(alpha = 0.55f))
         Spacer(Modifier.height(20.dp))
-        if (useKeypad) {
-            LockInputDisplay(input, hint)
-            Spacer(Modifier.height(12.dp))
-            LockKeypad(numeric = numeric, onKey = { input += it; error = false }, onBackspace = { if (input.isNotEmpty()) input = input.dropLast(1); error = false })
-        } else {
-            OutlinedTextField(
-                value = input,
-                onValueChange = {
-                    input = it
-                    error = false
-                },
-                singleLine = true,
-                isError = error,
-                keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
-                modifier = Modifier.fillMaxWidth(0.85f).focusRequester(focusRequester),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
-                    cursorColor = MaterialTheme.colorScheme.primary
-                )
+        OutlinedTextField(
+            value = input,
+            onValueChange = {
+                input = it
+                error = false
+            },
+            singleLine = true,
+            isError = error,
+            keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
+            modifier = Modifier.fillMaxWidth(0.85f),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+                cursorColor = MaterialTheme.colorScheme.primary
             )
-        }
+        )
         Spacer(Modifier.height(16.dp))
         Button(onClick = { if (check(input)) onSolved() else error = true }) { Text("Unlock") }
         if (error) {
@@ -501,70 +421,6 @@ private fun TextChallenge(
             Text("Not quite - try again", color = Color(0xFFFF6B6B))
         }
     }
-}
-
-/**
- * In-app keypad for typing challenges while the phone is locked.
- * Android blocks the system keyboard (IME) over a secure lockscreen, but plain
- * button taps reach a showWhenLocked activity — so the challenge stays solvable
- * without unlocking the phone.
- */
-@Composable
-private fun LockInputDisplay(text: String, placeholder: String) {
-    Box(
-        Modifier.fillMaxWidth(0.85f).clip(RoundedCornerShape(8.dp))
-            .background(Color.White.copy(alpha = 0.10f))
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
-        Text(
-            if (text.isEmpty()) placeholder else text,
-            color = if (text.isEmpty()) Color.White.copy(alpha = 0.40f) else Color.White,
-            fontSize = 20.sp
-        )
-    }
-}
-
-@Composable
-private fun LockKeypad(numeric: Boolean, onKey: (String) -> Unit, onBackspace: () -> Unit) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth(0.92f)
-    ) {
-        if (numeric) {
-            listOf("123", "456", "789").forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    row.forEach { ch -> KeyButton(ch.toString(), Modifier.weight(1f)) { onKey(ch.toString()) } }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                KeyButton("0", Modifier.weight(1f)) { onKey("0") }
-                KeyButton("⌫", Modifier.weight(2f)) { onBackspace() }
-            }
-        } else {
-            listOf("qwertyuiop", "asdfghjkl", "zxcvbnm").forEachIndexed { idx, row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    row.forEach { ch -> KeyButton(ch.toString(), Modifier.weight(1f)) { onKey(ch.toString()) } }
-                    if (idx == 2) KeyButton("⌫", Modifier.weight(1.6f)) { onBackspace() }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                KeyButton("space", Modifier.weight(1f)) { onKey(" ") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun KeyButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = modifier.height(48.dp),
-        contentPadding = PaddingValues(0.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFF2A2F36),
-            contentColor = Color.White
-        )
-    ) { Text(label, fontSize = 18.sp, fontWeight = FontWeight.Medium) }
 }
 
 @Composable
