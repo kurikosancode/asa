@@ -44,18 +44,18 @@ class AsaWidgetProvider : AppWidgetProvider() {
 
         private fun update(context: Context, manager: AppWidgetManager, id: Int, state: AppState) {
             val views = RemoteViews(context.packageName, R.layout.widget_asa)
-            val next = AlarmScheduler.nextAlarm(state)
+            val next = AlarmScheduler.nextEffective(state)
             views.setTextViewText(
                 R.id.widget_next,
                 if (next == null) "No alarm set"
-                else "Next: ${timeText(next.entry.hour, next.entry.minute)} · ${DAY_SHORT[next.entry.day]}"
+                else "Next: ${timeText(next.entry.hour, next.entry.minute, state.settings.use24h)} · ${DAY_SHORT[next.entry.day]}"
             )
             for (day in 0..6) {
                 val alarms = state.alarms.filter { it.day == day }.sortedBy { it.hour * 60 + it.minute }
                 views.setTextViewText(DAY_IDS[day], DAY_SHORT[day])
                 views.setTextViewText(
                     TIME_IDS[day],
-                    if (alarms.isEmpty()) "Off" else alarms.joinToString(" · ") { timeText(it.hour, it.minute) }
+                    if (alarms.isEmpty()) "Off" else alarms.joinToString(" · ") { timeText(it.hour, it.minute, state.settings.use24h) }
                 )
                 val pi = PendingIntent.getActivity(
                     context, 100 + day,

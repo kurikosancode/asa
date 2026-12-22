@@ -161,21 +161,6 @@ object AlarmScheduler {
         }
     }
 
-    fun scheduleOneOff(context: Context, epochMillis: Long, label: String) {
-        val am = context.getSystemService(AlarmManager::class.java) ?: return
-        val time = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
-        val id = "oneoff-$epochMillis"
-        val trigger = PendingIntent.getBroadcast(
-            context, 5,
-            AlarmReceiver.intent(context, id, label, 0, epochMillis, id),
-            flags()
-        )
-        try {
-            am.setAlarmClock(AlarmManager.AlarmClockInfo(millis(time), showIntent(context)), trigger)
-        } catch (_: SecurityException) {
-        }
-    }
-
     private fun logScheduled(state: AppState, next: NextAlarm?, targetMillis: Long) {
         val entryId = next?.entry?.id ?: ""
         val first = state.history.firstOrNull()

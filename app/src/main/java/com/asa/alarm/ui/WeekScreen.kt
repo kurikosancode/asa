@@ -232,7 +232,6 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
     var adding by remember { mutableStateOf(false) }
     var labelFor by remember { mutableStateOf<AlarmEntry?>(null) }
     var soundFor by remember { mutableStateOf<AlarmEntry?>(null) }
-    val context = androidx.compose.ui.platform.LocalContext.current
     val ringtoneLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { result ->

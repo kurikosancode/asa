@@ -9,16 +9,21 @@ Most alarm apps make you manage a pile of individual alarms. Asa treats your wee
 ## Features
 
 - **Weekly schedule** - Monday to Sunday, one screen, tap a day to edit
-- **Multiple alarms per day** - with per-alarm toggles
-- **Profiles** - reusable templates like School / Vacation / Weekend; apply one and keep editing
+- **Multiple alarms per day** - with per-alarm toggles, labels, and sounds
+- **Profiles** - reusable templates like School / Vacation / Weekend; apply one (labels and sounds preserved) and keep editing
 - **Time library** - save times you reuse ("School 6:30 AM") and apply them with one tap
 - **Skip next / Skip today** - one-off skips without touching the schedule
-- **Rings until dismissed** - auto re-rings every snooze interval (default 5 min), forever
-- **Dismiss challenges** - type a phrase, math, hold the button, shake the phone, or a Japanese quiz (N5/N4, kana -> romaji)
-- **Custom sounds** - system alarm tones or your own audio file, volume ramp, vibration
-- **Home-screen widget** - next alarm + the full week at a glance
+- **Rings until dismissed** - looping sound until you snooze (with presets) or solve the challenge
+- **Dismiss challenges** - type a phrase, math, hold the button, shake the phone, or a Japanese quiz (N5/N4, kana -> romaji, optional reverse mode)
+- **Anki decks** - import an Anki plain-text export and dismiss with your own cards (type-answer or multiple choice)
+- **Mercy rule** - challenge difficulty caps after 3 snoozes (toggleable)
+- **Custom sounds** - global or per-alarm system tones or your own audio file, volume ramp, vibration
+- **Nap tile** - Quick Settings tile for a 20-minute nap; doubles as an emergency stop while ringing
+- **Reliability** - watchdog retry if the ringing service is killed, missed-alarm detection, full ring history log, in-app emergency stop, copyable diagnostics
+- **Home-screen widget** - next alarm + the full week at a glance, tap a day to edit it
 - **Stats** - dismissals, snoozes, and which challenge got you up
 - **Backup / restore** - export your schedule and profiles as JSON
+- **Display options** - 24-hour time and a Japanese UI
 
 ## Tech
 

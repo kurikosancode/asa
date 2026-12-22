@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -96,6 +97,8 @@ fun ProfilesScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileEditorSheet(profile: Profile?, vm: MainViewModel, onClose: () -> Unit) {
+    val uiState by vm.state.collectAsStateWithLifecycle()
+    val use24h = uiState.settings.use24h
     var name by remember(profile) { mutableStateOf(profile?.name ?: "") }
     var entries by remember(profile) { mutableStateOf(profile?.entries ?: emptyList()) }
     var editingDay by remember { mutableStateOf<Int?>(null) }
@@ -131,7 +134,7 @@ fun ProfileEditorSheet(profile: Profile?, vm: MainViewModel, onClose: () -> Unit
                     Text(DAY_FULL[day], Modifier.weight(1f))
                     Text(
                         if (dayEntries.isEmpty()) "Off"
-                        else dayEntries.joinToString(" · ") { timeText(it.hour, it.minute, false) },
+                        else dayEntries.joinToString(" · ") { timeText(it.hour, it.minute, use24h) },
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (dayEntries.isNotEmpty()) {
@@ -168,9 +171,11 @@ fun ProfileEditorSheet(profile: Profile?, vm: MainViewModel, onClose: () -> Unit
                 initialHour = existing?.hour ?: 7,
                 initialMinute = existing?.minute ?: 0,
                 showSaveOption = false,
+                use24h = use24h,
                 onDismiss = { editingDay = null },
                 onConfirm = { h, m, _ ->
-                    entries = entries.filterNot { it.day == day } + AlarmEntry(day = day, hour = h, minute = m)
+                    // Append instead of replacing: tapping a day adds another alarm for it.
+                    entries = entries + AlarmEntry(day = day, hour = h, minute = m)
                     editingDay = null
                 }
             )

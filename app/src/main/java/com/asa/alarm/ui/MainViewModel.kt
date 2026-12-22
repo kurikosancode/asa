@@ -43,8 +43,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addOneOff(epochMillis: Long, label: String = "Nap") {
         repo.addOneOff(epochMillis, label)
-        AlarmScheduler.scheduleOneOff(getApplication(), epochMillis, label)
-        reschedule()
+        reschedule() // arms nextEffective, which includes this one-off if it's next
     }
 
     fun cancelOneOff(id: String) {

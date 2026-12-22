@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicReference
 
 private val Context.dataStore by preferencesDataStore(name = "asa")
 
@@ -25,6 +26,9 @@ class AlarmRepository(context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Latest locally-written state whose DataStore emission hasn't been collected yet. */
+    private val pendingLocal = AtomicReference<AppState?>(null)
+
     private val _state = MutableStateFlow(AppState.defaults())
     val state: StateFlow<AppState> = _state
 
@@ -32,9 +36,12 @@ class AlarmRepository(context: Context) {
         scope.launch {
             appContext.dataStore.data.collect { prefs ->
                 val raw = prefs[key] ?: return@collect
-                runCatching { json.decodeFromString(AppState.serializer(), raw) }
-                    .getOrNull()
-                    ?.let { _state.value = it }
+                val decoded = runCatching { json.decodeFromString(AppState.serializer(), raw) }
+                    .getOrNull() ?: return@collect
+                val pending = pendingLocal.get()
+                if (pending != null && decoded != pending) return@collect // stale emission; newer local write still queued
+                if (decoded == pending) pendingLocal.set(null)
+                _state.value = decoded
             }
         }
         scope.launch {
@@ -56,9 +63,11 @@ class AlarmRepository(context: Context) {
 
     fun update(transform: (AppState) -> AppState) {
         val next = transform(_state.value)
+        pendingLocal.set(next)
         _state.value = next
+        val encoded = json.encodeToString(AppState.serializer(), next)
         scope.launch {
-            appContext.dataStore.edit { it[key] = json.encodeToString(AppState.serializer(), next) }
+            appContext.dataStore.edit { it[key] = encoded }
         }
     }
 
@@ -88,8 +97,10 @@ class AlarmRepository(context: Context) {
     }
 
     // ---- one-off / nap alarms ----
-    fun addOneOff(epochMillis: Long, label: String = "Nap") = update { s ->
-        s.copy(oneOffs = s.oneOffs + OneOffAlarm(epochMillis = epochMillis, label = label))
+    fun addOneOff(epochMillis: Long, label: String = "Nap"): OneOffAlarm {
+        val created = OneOffAlarm(epochMillis = epochMillis, label = label)
+        update { s -> s.copy(oneOffs = s.oneOffs + created) }
+        return created
     }
 
     fun removeOneOff(id: String) = update { s ->
@@ -117,7 +128,14 @@ class AlarmRepository(context: Context) {
 
     // ---- profiles ----
     fun applyProfile(profile: Profile) = update { s ->
-        s.copy(alarms = profile.entries.map { AlarmEntry(day = it.day, hour = it.hour, minute = it.minute) })
+        s.copy(
+            alarms = profile.entries.map {
+                AlarmEntry(
+                    id = newId(), day = it.day, hour = it.hour, minute = it.minute,
+                    enabled = it.enabled, label = it.label, soundUri = it.soundUri
+                )
+            }
+        )
     }
 
     fun saveProfile(profile: Profile) = update { s ->
@@ -185,6 +203,7 @@ class AlarmRepository(context: Context) {
 
     fun importJson(raw: String): Boolean {
         val decoded = runCatching { json.decodeFromString(AppState.serializer(), raw) }.getOrNull() ?: return false
+        pendingLocal.set(decoded)
         _state.value = decoded
         scope.launch {
             appContext.dataStore.edit { it[key] = json.encodeToString(AppState.serializer(), decoded) }

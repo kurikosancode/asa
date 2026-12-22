@@ -33,11 +33,11 @@ class AsaTileService : TileService() {
         val existing = AlarmScheduler.nextOneOff(state, now)
         if (existing != null) {
             RepoHolder.repo.removeOneOff(existing.id)
-            AlarmScheduler.reschedule(this, state)
+            AlarmScheduler.reschedule(this, RepoHolder.repo.state.value)
         } else {
             val target = now + 20 * 60 * 1000L
             RepoHolder.repo.addOneOff(target, "Nap")
-            AlarmScheduler.scheduleOneOff(this, target, "Nap")
+            AlarmScheduler.reschedule(this, RepoHolder.repo.state.value)
         }
         updateTile()
     }

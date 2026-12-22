@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -64,7 +64,7 @@ fun AppRoot(vm: MainViewModel, initialDay: Int? = null) {
                 NavigationBarItem(
                     selected = tab == Tab.PROFILES,
                     onClick = { tab = Tab.PROFILES },
-                    icon = { Icon(Icons.Filled.List, contentDescription = null) },
+                    icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
                     label = { Text(strings.profiles) }
                 )
                 NavigationBarItem(
@@ -110,7 +110,7 @@ fun AppRoot(vm: MainViewModel, initialDay: Int? = null) {
                             )
                         }
                         Spacer(Modifier.width(12.dp))
-                        EmergencyStopButton(vm)
+                        EmergencyStopButton()
                     }
                 }
             }
@@ -148,7 +148,7 @@ fun AppRoot(vm: MainViewModel, initialDay: Int? = null) {
 }
 
 @Composable
-private fun EmergencyStopButton(vm: MainViewModel) {
+private fun EmergencyStopButton() {
     val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
 

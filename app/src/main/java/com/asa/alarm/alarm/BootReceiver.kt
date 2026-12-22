@@ -15,10 +15,9 @@ class BootReceiver : BroadcastReceiver() {
             intent.action == Intent.ACTION_DATE_CHANGED
         ) {
             val state = runBlocking { RepoHolder.repo.awaitLoaded() }
+            // reschedule() arms the next effective alarm (weekly or earliest one-off);
+            // later one-offs get armed when the current one fires/is dismissed.
             AlarmScheduler.reschedule(context, state)
-            state.oneOffs.filter { it.epochMillis > System.currentTimeMillis() }.forEach { o ->
-                AlarmScheduler.scheduleOneOff(context, o.epochMillis, o.label)
-            }
         }
     }
 }

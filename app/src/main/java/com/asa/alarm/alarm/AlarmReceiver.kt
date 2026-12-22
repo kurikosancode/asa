@@ -3,10 +3,7 @@ package com.asa.alarm.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.asa.alarm.data.RepoHolder
-import com.asa.alarm.data.RingEvent
-import com.asa.alarm.data.RingKind
-import kotlinx.coroutines.runBlocking
+
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -17,19 +14,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val oneOffId = intent.getStringExtra(EXTRA_ONEOFF_ID)
         val isRetry = intent.getBooleanExtra(EXTRA_IS_RETRY, false)
 
-        if (!isRetry) {
-            RepoHolder.repo.recordEvent(
-                RingEvent(
-                    kind = RingKind.RING_STARTED,
-                    entryId = id,
-                    label = label,
-                    snoozeCount = snoozeCount,
-                    scheduledAtMillis = scheduledAt,
-                    detail = "Receiver fired (starting service)"
-                )
-            )
-        }
-
+        // Ring logging happens once, in AlarmService.startAlarm().
         val service = Intent(context, AlarmService::class.java)
             .setAction(AlarmService.ACTION_START)
             .putExtra(EXTRA_ID, id)

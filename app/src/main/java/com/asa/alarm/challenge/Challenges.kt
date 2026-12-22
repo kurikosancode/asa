@@ -21,7 +21,8 @@ data class Challenge(
     val holdSeconds: Int = 5,
     val shakeCount: Int = 10,
     val jaQuestions: List<JaWord> = emptyList(),
-    val ankiQuestions: List<AnkiQuestion> = emptyList()
+    val ankiQuestions: List<AnkiQuestion> = emptyList(),
+    val reverse: Boolean = false
 )
 
 val JA_N5 = listOf(
@@ -145,25 +146,20 @@ fun generateChallenge(
                 val count = japaneseQuestions.coerceIn(1, 5)
                 val picked = ankiCards.shuffled().take(count)
                 val qs = picked.map { card ->
-                    val prompt: String
-                    val answer: String
-                    if (japaneseReverse) {
-                        prompt = card.front
-                        answer = card.back
-                    } else {
-                        prompt = card.front
-                        answer = card.back
-                    }
+                    // Reverse quiz: prompt with the answer side, expect the prompt side.
+                    val prompt = if (japaneseReverse) card.back else card.front
+                    val answer = if (japaneseReverse) card.front else card.back
                     val choices = if (ankiMode == "CHOICE") {
-                        (listOf(answer) + ankiCards.filter { it.back != answer }.shuffled().take(3).map { it.back }).shuffled()
+                        val pool = ankiCards.map { if (japaneseReverse) it.front else it.back }
+                        (listOf(answer) + pool.filter { it != answer }.shuffled().take(3)).shuffled()
                     } else emptyList()
                     AnkiQuestion(prompt = prompt, answer = answer, choices = choices)
                 }
-                Challenge(type = type, ankiQuestions = qs)
+                Challenge(type = type, ankiQuestions = qs, reverse = japaneseReverse)
             } else {
                 val pool = if (japaneseLevel == "N4") JA_N4 else JA_N5
                 val questions = List(japaneseQuestions.coerceIn(1, 5)) { pool.random() }
-                Challenge(type = type, jaQuestions = questions)
+                Challenge(type = type, jaQuestions = questions, reverse = japaneseReverse)
             }
         }
     }
