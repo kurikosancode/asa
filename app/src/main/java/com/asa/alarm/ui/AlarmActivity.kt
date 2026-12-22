@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -180,7 +181,7 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
         )
     ) {
         Column(
-            Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
+            Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(24.dp))
@@ -202,22 +203,17 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
             Spacer(Modifier.height(32.dp))
             Text("To dismiss, complete this:", color = Color.White.copy(alpha = 0.6f))
             Spacer(Modifier.height(12.dp))
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                ChallengeContent(challenge, onSolved = { onDismiss(challenge.type) })
-            }
+            ChallengeContent(challenge, onSolved = { onDismiss(challenge.type) })
+            Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 settings.snoozePresets.forEach { preset ->
                     OutlinedButton(
                         onClick = { onSnooze(preset) },
+                        modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-                    ) { Text("Snooze $preset min") }
+                    ) { Text("Snooze $preset min", maxLines = 1, fontSize = 14.sp) }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { onSnooze(null) },
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White.copy(alpha = 0.7f))
-            ) { Text("Snooze ${settings.snoozeMinutes} min (default)") }
         }
     }
 }
