@@ -37,7 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -412,7 +412,7 @@ fun TimePickerDialog(
         },
         text = {
             Column {
-                TimeInput(state = timeState)
+                TimePicker(state = timeState)
                 if (showSaveOption) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = save, onCheckedChange = { save = it })

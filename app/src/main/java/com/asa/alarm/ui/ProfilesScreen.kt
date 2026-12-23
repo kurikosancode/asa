@@ -102,6 +102,7 @@ fun ProfileEditorSheet(profile: Profile?, vm: MainViewModel, onClose: () -> Unit
     var name by remember(profile) { mutableStateOf(profile?.name ?: "") }
     var entries by remember(profile) { mutableStateOf(profile?.entries ?: emptyList()) }
     var editingDay by remember { mutableStateOf<Int?>(null) }
+    var settingAll by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
@@ -122,6 +123,7 @@ fun ProfileEditorSheet(profile: Profile?, vm: MainViewModel, onClose: () -> Unit
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
             )
+            TextButton(onClick = { settingAll = true }) { Text("Set all days to…") }
             (0..6).forEach { day ->
                 val dayEntries = entries.filter { it.day == day }
                 Row(
@@ -177,6 +179,21 @@ fun ProfileEditorSheet(profile: Profile?, vm: MainViewModel, onClose: () -> Unit
                     // Append instead of replacing: tapping a day adds another alarm for it.
                     entries = entries + AlarmEntry(day = day, hour = h, minute = m)
                     editingDay = null
+                }
+            )
+        }
+        if (settingAll) {
+            val first = entries.firstOrNull()
+            TimePickerDialog(
+                title = "All days",
+                initialHour = first?.hour ?: 7,
+                initialMinute = first?.minute ?: 0,
+                showSaveOption = false,
+                use24h = use24h,
+                onDismiss = { settingAll = false },
+                onConfirm = { h, m, _ ->
+                    entries = (0..6).map { AlarmEntry(day = it, hour = h, minute = m) }
+                    settingAll = false
                 }
             )
         }

@@ -206,13 +206,12 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
             Text("${state.settings.snoozeMinutes} min")
             TextButton(onClick = { vm.updateSettings { it.copy(snoozeMinutes = (it.snoozeMinutes + 1).coerceAtMost(30)) } }) { Text("+") }
         }
-        SettingRow("Snooze presets on ringing screen") {
-            Text(
-                state.settings.snoozePresets.joinToString(", ") + " min",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(
+            "Snooze presets on ringing screen",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp)
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(1, 3, 5, 10, 15, 20, 30).forEach { m ->
                 val selected = m in state.settings.snoozePresets
@@ -246,6 +245,30 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
             }) { Text("+") }
             TextButton(onClick = { previewSound() }) { Text("Preview") }
         }
+        Text(soundName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                val intent = android.content.Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Alarm sound")
+                    state.settings.soundUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
+                }
+                ringtoneLauncher.launch(intent)
+            }) { Text("System sound") }
+            OutlinedButton(onClick = { fileLauncher.launch(arrayOf("audio/*")) }) { Text("Custom file") }
+            if (state.settings.soundUri != null) {
+                TextButton(onClick = { vm.updateSettings { it.copy(soundUri = null) } }) { Text("Default") }
+            }
+        }
+        Text(
+            "Per-alarm sounds: tap the ♪ button in a day's editor.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp)
+        )
         SettingRow("Test alarm in 1 minute") {
             TextButton(onClick = { AlarmScheduler.scheduleTest(context) }) { Text("Test") }
         }
@@ -321,32 +344,6 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
             }
             OutlinedButton(onClick = { editingAnki = null; showAnkiImport = true }) { Text("Import Anki deck…") }
         }
-
-        SectionHeader("Sound")
-        Text(soundName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                val intent = android.content.Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Alarm sound")
-                    state.settings.soundUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
-                }
-                ringtoneLauncher.launch(intent)
-            }) { Text("System sound") }
-            OutlinedButton(onClick = { fileLauncher.launch(arrayOf("audio/*")) }) { Text("Custom file") }
-            if (state.settings.soundUri != null) {
-                TextButton(onClick = { vm.updateSettings { it.copy(soundUri = null) } }) { Text("Default") }
-            }
-        }
-        Text(
-            "Per-alarm sounds: tap the ♪ button in a day's editor.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp)
-        )
 
         SectionHeader("Saved times")
         if (state.savedTimes.isEmpty()) {
