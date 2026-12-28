@@ -357,6 +357,20 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
                                 )
                             }) { Text("Allow location") }
                         }
+                        if (ChallengeType.WALKING in state.settings.challenges) {
+                            Spacer(Modifier.height(16.dp))
+                            Text("Walking", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            SettingRow("Base distance") {
+                                TextButton(onClick = { vm.updateSettings { it.copy(walkMeters = (it.walkMeters - 25).coerceAtLeast(25)) } }) { Text("−") }
+                                Text("${state.settings.walkMeters}m")
+                                TextButton(onClick = { vm.updateSettings { it.copy(walkMeters = (it.walkMeters + 25).coerceAtMost(500)) } }) { Text("+") }
+                            }
+                            Text(
+                                "Grows by 25m with each snooze (mercy rule caps it).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (ChallengeType.JAPANESE in state.settings.challenges) {
                             Spacer(Modifier.height(16.dp))
                             Text("Japanese quiz", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

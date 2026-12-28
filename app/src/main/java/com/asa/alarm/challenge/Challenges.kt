@@ -122,7 +122,8 @@ fun generateChallenge(
     mercyRule: Boolean = true,
     ankiCards: List<AnkiCard> = emptyList(),
     ankiMode: String = "TYPE",
-    japaneseReverse: Boolean = false
+    japaneseReverse: Boolean = false,
+    walkBaseMeters: Int = 75
 ): Challenge {
     val type = if (types.isEmpty()) ChallengeType.PHRASE else types.random()
     val uncapped = snoozeCount + 1
@@ -142,7 +143,7 @@ fun generateChallenge(
         }
         ChallengeType.HOLD -> Challenge(type = type, holdSeconds = 4 + level * 3)
         ChallengeType.SHAKE -> Challenge(type = type, shakeCount = 8 + level * 4)
-        ChallengeType.WALKING -> Challenge(type = type, walkMeters = 50 + level * 25)
+        ChallengeType.WALKING -> Challenge(type = type, walkMeters = walkBaseMeters + (level - 1) * 25)
         ChallengeType.JAPANESE -> {
             if (ankiCards.isNotEmpty()) {
                 val count = japaneseQuestions.coerceIn(1, 5)

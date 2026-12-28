@@ -91,7 +91,8 @@ data class Settings(
     val snoozePresets: List<Int> = listOf(5, 10, 15),
     val japaneseSource: String = "BUILTIN",
     val ankiDeckId: String? = null,
-    val japaneseReverse: Boolean = false
+    val japaneseReverse: Boolean = false,
+    val walkMeters: Int = 75
 )
 
 @Serializable

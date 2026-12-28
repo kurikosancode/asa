@@ -174,7 +174,8 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
             mercyRule = settings.mercyRule,
             ankiCards = ankiCards,
             ankiMode = ankiMode,
-            japaneseReverse = settings.japaneseReverse
+            japaneseReverse = settings.japaneseReverse,
+            walkBaseMeters = settings.walkMeters
         )
     }
     var time by remember { mutableStateOf(LocalTime.now()) }
