@@ -37,17 +37,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,14 +64,12 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun WeekScreen(state: AppState, vm: MainViewModel, onEditDay: (Int) -> Unit) {
     val strings = LocalStrings.current
     val use24h = state.settings.use24h
     val context = androidx.compose.ui.platform.LocalContext.current
-    var pickingPause by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
         vm.pruneOneOffs()
@@ -136,32 +129,6 @@ fun WeekScreen(state: AppState, vm: MainViewModel, onEditDay: (Int) -> Unit) {
                     else vm.addSkip(todayDay, today.toEpochDay())
                 }) { Text(if (todaySkipped) strings.unskipToday else strings.skipToday) }
             }
-        }
-        val paused = AlarmScheduler.isPausedOn(state, LocalDate.now())
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (paused) {
-                Text(
-                    "Paused until ${LocalDate.ofEpochDay(state.settings.pauseUntilEpochDay).format(DateTimeFormatter.ofPattern("d MMM"))}",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                TextButton(onClick = { vm.clearPause() }) { Text("Resume") }
-            } else {
-                TextButton(onClick = { pickingPause = true }) { Text("Pause alarms…") }
-            }
-        }
-        if (pickingPause) {
-            VacationPauseDialog(
-                onDismiss = { pickingPause = false },
-                onConfirm = { from, until ->
-                    vm.setPause(from, until)
-                    pickingPause = false
-                }
-            )
         }
         if (missed != null) {
             val missedTime = Instant.ofEpochMilli(missed.scheduledMillis)
@@ -424,35 +391,6 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
                     TextButton(onClick = { soundFor = null }) { Text("Cancel") }
                 }
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun VacationPauseDialog(onDismiss: () -> Unit, onConfirm: (Long, Long) -> Unit) {
-    var step by remember { mutableStateOf(0) } // 0 = from, 1 = until
-    var fromDay by remember { mutableLongStateOf(0L) }
-    val today = LocalDate.now()
-    key(step) {
-        val initial = if (step == 0) today else LocalDate.ofEpochDay(fromDay).plusDays(7)
-        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initial.toEpochDay() * 86_400_000L)
-        DatePickerDialog(
-            onDismissRequest = onDismiss,
-            confirmButton = {
-                TextButton(onClick = {
-                    val epochDay = (pickerState.selectedDateMillis ?: initial.toEpochDay() * 86_400_000L) / 86_400_000L
-                    if (step == 0) {
-                        fromDay = epochDay
-                        step = 1
-                    } else {
-                        onConfirm(minOf(fromDay, epochDay), maxOf(fromDay, epochDay))
-                    }
-                }) { Text(if (step == 0) "Next" else "Pause") }
-            },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-        ) {
-            DatePicker(state = pickerState)
         }
     }
 }

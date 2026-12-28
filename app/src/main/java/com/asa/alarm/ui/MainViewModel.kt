@@ -82,16 +82,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         reschedule()
     }
 
-    fun setPause(fromEpochDay: Long, untilEpochDay: Long) {
-        repo.updateSettings { it.copy(pauseFromEpochDay = fromEpochDay, pauseUntilEpochDay = untilEpochDay) }
-        reschedule()
-    }
-
-    fun clearPause() {
-        repo.updateSettings { it.copy(pauseFromEpochDay = 0, pauseUntilEpochDay = 0) }
-        reschedule()
-    }
-
     fun resetStats() = repo.resetStats()
 
     fun clearHistory() = repo.clearHistory()

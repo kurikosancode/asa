@@ -7,7 +7,6 @@ import com.asa.alarm.data.Settings
 import com.asa.alarm.data.SkipItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -49,21 +48,6 @@ class AlarmSchedulerTest {
         )
         val next = AlarmScheduler.nextAlarm(state, mondayMorning)
         assertEquals(LocalDateTime.of(2027, 1, 4, 6, 30), next?.time)
-    }
-
-    @Test
-    fun vacationPauseSkipsWholeRange() {
-        val monday = LocalDate.of(2026, 12, 28)
-        val settings = Settings(
-            pauseFromEpochDay = monday.toEpochDay(),
-            pauseUntilEpochDay = monday.plusDays(2).toEpochDay()
-        )
-        val daily = (0..6).map { AlarmEntry(day = it, hour = 7, minute = 0) }
-        val state = stateWith(*daily.toTypedArray(), settings = settings)
-        val next = AlarmScheduler.nextAlarm(state, mondayMorning)
-        assertEquals(LocalDateTime.of(2026, 12, 31, 7, 0), next?.time)
-        assertTrue(AlarmScheduler.isPausedOn(state, monday.plusDays(1)))
-        assertTrue(AlarmScheduler.isPausedOn(state, monday.plusDays(2)))
     }
 
     @Test

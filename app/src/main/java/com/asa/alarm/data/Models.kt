@@ -110,9 +110,7 @@ data class Settings(
     val walkMeters: Int = 75,
     val strictMode: Boolean = false,
     val customPhrase: String = "",
-    val photoRefBase64: String? = null,
-    val pauseFromEpochDay: Long = 0,
-    val pauseUntilEpochDay: Long = 0
+    val photoRefBase64: String? = null
 )
 
 @Serializable
