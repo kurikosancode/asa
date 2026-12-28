@@ -228,20 +228,13 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
                 Text("Snoozed $snoozeCount time(s)", color = MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.height(32.dp))
-            Text("To dismiss, complete this:", color = Color.White.copy(alpha = 0.6f))
-            Spacer(Modifier.height(12.dp))
             ChallengeContent(challenge, photoRef, onSolved = { onDismiss(challenge.type) })
             Spacer(Modifier.weight(1f))
             if (!settings.strictMode) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    settings.snoozePresets.forEach { preset ->
-                        OutlinedButton(
-                            onClick = { onSnooze(preset) },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-                        ) { Text("Snooze $preset min", maxLines = 1, fontSize = 14.sp) }
-                    }
-                }
+                OutlinedButton(
+                    onClick = { onSnooze(null) },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                ) { Text("Snooze ${settings.snoozeMinutes} min") }
             }
         }
     }
@@ -461,6 +454,8 @@ private fun WalkingChallenge(targetMeters: Int, onSolved: () -> Unit) {
     var granted by remember { mutableStateOf(hasLocationPermission()) }
     var walked by remember { mutableFloatStateOf(0f) }
     var hasFix by remember { mutableStateOf(false) }
+    var locationOff by remember { mutableStateOf(false) }
+    var stepsWalked by remember { mutableFloatStateOf(0f) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -487,35 +482,59 @@ private fun WalkingChallenge(targetMeters: Int, onSolved: () -> Unit) {
                 override fun onProviderEnabled(provider: String) = Unit
                 override fun onProviderDisabled(provider: String) = Unit
             }
-            val provider = when {
-                lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-                lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-                else -> LocationManager.GPS_PROVIDER
+            // Register on every provider we can: requesting GPS alone while only
+            // Approximate permission was granted throws SecurityException on many
+            // OEMs (Infinix included), which previously left the screen stuck.
+            var anyProvider = false
+            for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
+                try {
+                    lm.getLastKnownLocation(p)?.takeIf { it.time > System.currentTimeMillis() - 10_000 }?.let { last = it }
+                    lm.requestLocationUpdates(p, 2000L, 1f, listener, Looper.getMainLooper())
+                    anyProvider = true
+                } catch (e: SecurityException) {
+                    // No permission for this provider; try the next one.
+                } catch (e: IllegalArgumentException) {
+                    // Provider unavailable; try the next one.
+                }
             }
-            try {
-                // Seed only from a fresh fix so a stale last-known can't fake distance.
-                lm.getLastKnownLocation(provider)
-                    ?.takeIf { it.time > System.currentTimeMillis() - 10_000 }
-                    ?.let { last = it }
-                lm.requestLocationUpdates(provider, 1000L, 2f, listener, Looper.getMainLooper())
-            } catch (e: SecurityException) {
-                granted = false
-            } catch (e: IllegalArgumentException) {
-                // Provider unavailable right now; UI stays on "finding location".
-            }
+            locationOff = !anyProvider
             onDispose { lm.removeUpdates(listener) }
         }
     }
 
-    LaunchedEffect(walked) {
-        if (hasFix && walked >= targetMeters) onSolved()
+    // Step counter works indoors and needs no permission on most devices.
+    DisposableEffect(Unit) {
+        val sm = context.getSystemService(SensorManager::class.java)
+        val sensor = sm?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        var baseline: Float? = null
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val total = event.values[0]
+                val base = baseline
+                if (base == null) {
+                    baseline = total
+                } else {
+                    // ~0.75m per step; only count forward progress.
+                    stepsWalked = ((total - base).coerceAtLeast(0f) * 0.75f)
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        if (sm != null && sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+        onDispose { sm?.unregisterListener(listener) }
+    }
+
+    val totalWalked = maxOf(walked, stepsWalked)
+    LaunchedEffect(totalWalked) {
+        if ((hasFix && walked >= targetMeters) || stepsWalked >= targetMeters) onSolved()
     }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Walk", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Spacer(Modifier.height(8.dp))
         Text(
-            if (hasFix) "${walked.toInt()}m / ${targetMeters}m" else "Finding location…",
+            "${totalWalked.toInt()}m / ${targetMeters}m",
             fontSize = 40.sp,
             color = Color.White,
             fontWeight = FontWeight.Bold
@@ -523,8 +542,9 @@ private fun WalkingChallenge(targetMeters: Int, onSolved: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Text(
             when {
-                !granted -> "Location permission needed to track your walk"
-                !hasFix -> "Keep walking — getting your position"
+                !granted -> "Location off — counting steps instead. Grant location for GPS distance too."
+                locationOff -> "Location unavailable — counting steps."
+                !hasFix -> "Finding GPS… keep walking (steps count in the meantime)."
                 else -> "Keep walking to dismiss"
             },
             color = Color.White.copy(alpha = 0.55f)
@@ -550,7 +570,7 @@ private fun WalkingChallenge(targetMeters: Int, onSolved: () -> Unit) {
         }
         Spacer(Modifier.height(20.dp))
         LinearProgressIndicator(
-            progress = { (walked / targetMeters).coerceIn(0f, 1f) },
+            progress = { (totalWalked / targetMeters).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth(0.7f)
         )
     }
