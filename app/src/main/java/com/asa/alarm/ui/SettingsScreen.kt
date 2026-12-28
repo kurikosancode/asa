@@ -101,6 +101,25 @@ private fun SettingRow(label: String, modifier: Modifier = Modifier, content: @C
     }
 }
 
+/** One-line summary row that opens a popup dialog with the full controls. */
+@Composable
+private fun PopupRow(title: String, summary: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(state: AppState, vm: MainViewModel) {
@@ -110,6 +129,12 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
     var showAnkiImport by remember { mutableStateOf(false) }
     var editingAnki by remember { mutableStateOf<com.asa.alarm.data.AnkiDeck?>(null) }
     var showChallengePicker by remember { mutableStateOf(false) }
+    var showSnoozePicker by remember { mutableStateOf(false) }
+    var showSoundPicker by remember { mutableStateOf(false) }
+    var showSavedTimesPicker by remember { mutableStateOf(false) }
+    var showPermissionsPicker by remember { mutableStateOf(false) }
+    var showStatsPicker by remember { mutableStateOf(false) }
+    var showBackupPicker by remember { mutableStateOf(false) }
 
     fun hasLocationPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -216,96 +241,118 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
         }
 
         SectionHeader("Alarm")
-        SettingRow("Snooze interval") {
-            TextButton(onClick = { vm.updateSettings { it.copy(snoozeMinutes = (it.snoozeMinutes - 1).coerceAtLeast(1)) } }) { Text("−") }
-            Text("${state.settings.snoozeMinutes} min")
-            TextButton(onClick = { vm.updateSettings { it.copy(snoozeMinutes = (it.snoozeMinutes + 1).coerceAtMost(30)) } }) { Text("+") }
-        }
-        Text(
-            "Snooze presets on ringing screen",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(1, 3, 5, 10, 15, 20, 30).forEach { m ->
-                val selected = m in state.settings.snoozePresets
-                FilterChip(
-                    selected = selected,
-                    onClick = {
-                        vm.updateSettings { s ->
-                            val list = if (selected) s.snoozePresets - m else (s.snoozePresets + m).sorted()
-                            s.copy(snoozePresets = if (list.isEmpty()) s.snoozePresets else list)
-                        }
-                    },
-                    label = { Text("$m min") }
-                )
-            }
-        }
-        SettingRow("Vibrate") {
-            Switch(checked = state.settings.vibrate, onCheckedChange = { on -> vm.updateSettings { it.copy(vibrate = on) } })
-        }
-        SettingRow("Volume ramp") {
-            Switch(checked = state.settings.rampVolume, onCheckedChange = { on -> vm.updateSettings { it.copy(rampVolume = on) } })
-        }
-        SettingRow("Alarm volume") {
-            TextButton(onClick = {
-                audio?.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_LOWER, 0)
-                alarmVol = audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: alarmVol
-            }) { Text("−") }
-            Text("$alarmVol/$maxVol")
-            TextButton(onClick = {
-                audio?.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_RAISE, 0)
-                alarmVol = audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: alarmVol
-            }) { Text("+") }
-            TextButton(onClick = { previewSound() }) { Text("Preview") }
-        }
-        Text(soundName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                val intent = android.content.Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Alarm sound")
-                    state.settings.soundUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
-                }
-                ringtoneLauncher.launch(intent)
-            }) { Text("System sound") }
-            OutlinedButton(onClick = { fileLauncher.launch(arrayOf("audio/*")) }) { Text("Custom file") }
-            if (state.settings.soundUri != null) {
-                TextButton(onClick = { vm.updateSettings { it.copy(soundUri = null) } }) { Text("Default") }
-            }
-        }
-        Text(
-            "Per-alarm sounds: tap the ♪ button in a day's editor.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-        SettingRow("Test alarm in 1 minute") {
-            TextButton(onClick = { AlarmScheduler.scheduleTest(context) }) { Text("Test") }
-        }
+        PopupRow(
+            title = "Snooze",
+            summary = "${state.settings.snoozeMinutes} min · presets ${state.settings.snoozePresets.joinToString(", ")} min"
+        ) { showSnoozePicker = true }
+        PopupRow(
+            title = "Sound & vibration",
+            summary = soundName
+        ) { showSoundPicker = true }
         SettingRow("Mercy rule — cap difficulty after 3 snoozes") {
             Switch(checked = state.settings.mercyRule, onCheckedChange = { on -> vm.updateSettings { it.copy(mercyRule = on) } })
         }
+        SettingRow("Test alarm in 1 minute") {
+            TextButton(onClick = { AlarmScheduler.scheduleTest(context) }) { Text("Test") }
+        }
+
+        if (showSnoozePicker) {
+            AlertDialog(
+                onDismissRequest = { showSnoozePicker = false },
+                title = { Text("Snooze") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        SettingRow("Snooze interval") {
+                            TextButton(onClick = { vm.updateSettings { it.copy(snoozeMinutes = (it.snoozeMinutes - 1).coerceAtLeast(1)) } }) { Text("−") }
+                            Text("${state.settings.snoozeMinutes} min")
+                            TextButton(onClick = { vm.updateSettings { it.copy(snoozeMinutes = (it.snoozeMinutes + 1).coerceAtMost(30)) } }) { Text("+") }
+                        }
+                        Text(
+                            "Snooze presets on ringing screen",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1, 3, 5, 10, 15, 20, 30).forEach { m ->
+                                val selected = m in state.settings.snoozePresets
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        vm.updateSettings { s ->
+                                            val list = if (selected) s.snoozePresets - m else (s.snoozePresets + m).sorted()
+                                            s.copy(snoozePresets = if (list.isEmpty()) s.snoozePresets else list)
+                                        }
+                                    },
+                                    label = { Text("$m min") }
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showSnoozePicker = false }) { Text("Done") } }
+            )
+        }
+
+        if (showSoundPicker) {
+            AlertDialog(
+                onDismissRequest = { showSoundPicker = false },
+                title = { Text("Sound & vibration") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        SettingRow("Vibrate") {
+                            Switch(checked = state.settings.vibrate, onCheckedChange = { on -> vm.updateSettings { it.copy(vibrate = on) } })
+                        }
+                        SettingRow("Volume ramp") {
+                            Switch(checked = state.settings.rampVolume, onCheckedChange = { on -> vm.updateSettings { it.copy(rampVolume = on) } })
+                        }
+                        SettingRow("Alarm volume") {
+                            TextButton(onClick = {
+                                audio?.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_LOWER, 0)
+                                alarmVol = audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: alarmVol
+                            }) { Text("−") }
+                            Text("$alarmVol/$maxVol")
+                            TextButton(onClick = {
+                                audio?.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_RAISE, 0)
+                                alarmVol = audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: alarmVol
+                            }) { Text("+") }
+                            TextButton(onClick = { previewSound() }) { Text("Preview") }
+                        }
+                        Text(soundName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                val intent = android.content.Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Alarm sound")
+                                    state.settings.soundUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
+                                }
+                                ringtoneLauncher.launch(intent)
+                            }) { Text("System sound") }
+                            OutlinedButton(onClick = { fileLauncher.launch(arrayOf("audio/*")) }) { Text("Custom file") }
+                            if (state.settings.soundUri != null) {
+                                TextButton(onClick = { vm.updateSettings { it.copy(soundUri = null) } }) { Text("Default") }
+                            }
+                        }
+                        Text(
+                            "Per-alarm sounds: tap the ♪ button in a day's editor.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showSoundPicker = false }) { Text("Done") } }
+            )
+        }
 
         SectionHeader("Dismiss challenge")
-        Row(
-            Modifier.fillMaxWidth().clickable { showChallengePicker = true }.padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Challenges")
-                Text(
-                    state.settings.challenges.joinToString(", ") { CHALLENGE_LABELS[it] ?: it.name },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        PopupRow(
+            title = "Challenges",
+            summary = state.settings.challenges.joinToString(", ") { CHALLENGE_LABELS[it] ?: it.name }
+        ) { showChallengePicker = true }
         Text(
             "One comes up at random each time.",
             style = MaterialTheme.typography.bodySmall,
@@ -426,63 +473,127 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
             )
         }
 
-        SectionHeader("Saved times")
-        if (state.savedTimes.isEmpty()) {
-            Text("Nothing saved yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                state.savedTimes.forEach { st ->
-                    AssistChip(
-                        onClick = { vm.deleteSavedTime(st.id) },
-                        label = {
-                            Text(
-                                if (st.label.isBlank()) timeText(st.hour, st.minute, state.settings.use24h)
-                                else "${st.label} · ${timeText(st.hour, st.minute, state.settings.use24h)}"
-                            )
-                        },
-                        trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Delete", Modifier.size(14.dp)) }
-                    )
+        PopupRow(
+            title = "Saved times",
+            summary = if (state.savedTimes.isEmpty()) "None saved" else "${state.savedTimes.size} saved · tap a chip to delete"
+        ) { showSavedTimesPicker = true }
+
+        if (showSavedTimesPicker) {
+            AlertDialog(
+                onDismissRequest = { showSavedTimesPicker = false },
+                title = { Text("Saved times") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (state.savedTimes.isEmpty()) {
+                            Text("Nothing saved yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                state.savedTimes.forEach { st ->
+                                    AssistChip(
+                                        onClick = { vm.deleteSavedTime(st.id) },
+                                        label = {
+                                            Text(
+                                                if (st.label.isBlank()) timeText(st.hour, st.minute, state.settings.use24h)
+                                                else "${st.label} · ${timeText(st.hour, st.minute, state.settings.use24h)}"
+                                            )
+                                        },
+                                        trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Delete", Modifier.size(14.dp)) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showSavedTimesPicker = false }) { Text("Done") } }
+            )
+        }
+
+        PopupRow(
+            title = "Permissions",
+            summary = "${listOf(perms.notifications, perms.exactAlarms, perms.fullScreen, perms.batteryUnrestricted).count { it }} of 4 granted"
+        ) { showPermissionsPicker = true }
+
+        if (showPermissionsPicker) {
+            AlertDialog(
+                onDismissRequest = { showPermissionsPicker = false },
+                title = { Text("Permissions") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        PermissionRow("Notifications", perms.notifications, "Allow", perms.requestNotifications)
+                        PermissionRow("Exact alarms", perms.exactAlarms, "Open settings", perms.openExactAlarmSettings)
+                        PermissionRow("Full-screen alarms", perms.fullScreen, "Open settings", perms.openFullScreenSettings)
+                        PermissionRow("Battery · Unrestricted", perms.batteryUnrestricted, "Open settings", perms.openBatterySettings)
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showPermissionsPicker = false }) { Text("Done") } }
+            )
+        }
+
+        PopupRow(
+            title = "Stats",
+            summary = "Dismissed ${state.stats.dismissals} · Snoozed ${state.stats.snoozes}"
+        ) { showStatsPicker = true }
+
+        if (showStatsPicker) {
+            AlertDialog(
+                onDismissRequest = { showStatsPicker = false },
+                title = { Text("Stats") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        StatsChart(state)
+                        Text("Dismissed ${state.stats.dismissals} · Snoozed ${state.stats.snoozes}")
+                        state.stats.byChallenge.forEach { (name, count) ->
+                            val label = runCatching { CHALLENGE_LABELS[ChallengeType.valueOf(name)] }.getOrNull() ?: name
+                            Text("$label: $count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                },
+                confirmButton = {
+                    Row {
+                        if (state.stats.dismissals > 0 || state.stats.snoozes > 0) {
+                            TextButton(onClick = { vm.resetStats() }) { Text("Reset stats") }
+                        }
+                        TextButton(onClick = { showStatsPicker = false }) { Text("Done") }
+                    }
                 }
-            }
+            )
         }
 
-        SectionHeader("Permissions")
-        PermissionRow("Notifications", perms.notifications, "Allow", perms.requestNotifications)
-        PermissionRow("Exact alarms", perms.exactAlarms, "Open settings", perms.openExactAlarmSettings)
-        PermissionRow("Full-screen alarms", perms.fullScreen, "Open settings", perms.openFullScreenSettings)
-        PermissionRow("Battery · Unrestricted", perms.batteryUnrestricted, "Open settings", perms.openBatterySettings)
+        PopupRow(
+            title = "Backup & diagnostics",
+            summary = "Export, import, diagnostics"
+        ) { showBackupPicker = true }
 
-        SectionHeader("Stats")
-        StatsChart(state)
-        Text("Dismissed ${state.stats.dismissals} · Snoozed ${state.stats.snoozes}")
-        state.stats.byChallenge.forEach { (name, count) ->
-            val label = runCatching { CHALLENGE_LABELS[ChallengeType.valueOf(name)] }.getOrNull() ?: name
-            Text("$label: $count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (showBackupPicker) {
+            AlertDialog(
+                onDismissRequest = { showBackupPicker = false },
+                title = { Text("Backup & diagnostics") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { exportLauncher.launch("asa-backup.json") }) { Text("Export") }
+                            OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) { Text("Import") }
+                        }
+                        TextButton(onClick = {
+                            val last = state.history.take(8).joinToString("\n") { "- ${it.kind} ${Instant.ofEpochMilli(it.epochMillis)} ${it.detail}" }
+                            val text = """
+                                Asa diagnostics
+                                Notifications: ${perms.notifications}
+                                Exact alarms: ${perms.exactAlarms}
+                                Full-screen: ${perms.fullScreen}
+                                Battery unrestricted: ${perms.batteryUnrestricted}
+                                Next: ${AlarmScheduler.nextEffective(state)?.let { timeText(it.entry.hour, it.entry.minute, state.settings.use24h) } ?: "none"}
+                                Last events:
+                                $last
+                            """.trimIndent()
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Asa diagnostics", text))
+                        }) { Text("Copy diagnostics to clipboard") }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showBackupPicker = false }) { Text("Done") } }
+            )
         }
-        if (state.stats.dismissals > 0 || state.stats.snoozes > 0) {
-            TextButton(onClick = { vm.resetStats() }) { Text("Reset stats") }
-        }
-
-        SectionHeader("Backup & diagnostics")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { exportLauncher.launch("asa-backup.json") }) { Text("Export") }
-            OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) { Text("Import") }
-        }
-        TextButton(onClick = {
-            val last = state.history.take(8).joinToString("\n") { "- ${it.kind} ${Instant.ofEpochMilli(it.epochMillis)} ${it.detail}" }
-            val text = """
-                Asa diagnostics
-                Notifications: ${perms.notifications}
-                Exact alarms: ${perms.exactAlarms}
-                Full-screen: ${perms.fullScreen}
-                Battery unrestricted: ${perms.batteryUnrestricted}
-                Next: ${AlarmScheduler.nextEffective(state)?.let { timeText(it.entry.hour, it.entry.minute, state.settings.use24h) } ?: "none"}
-                Last events:
-                $last
-            """.trimIndent()
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("Asa diagnostics", text))
-        }) { Text("Copy diagnostics to clipboard") }
 
         Spacer(Modifier.height(32.dp))
         Text(
