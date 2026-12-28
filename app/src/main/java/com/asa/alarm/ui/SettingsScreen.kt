@@ -1,8 +1,10 @@
 package com.asa.alarm.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -11,6 +13,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -27,7 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,8 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.asa.alarm.alarm.AlarmScheduler
 import com.asa.alarm.data.AppState
 import com.asa.alarm.data.ChallengeType
@@ -68,7 +75,8 @@ private val CHALLENGE_LABELS = mapOf(
     ChallengeType.MATH to "Math",
     ChallengeType.HOLD to "Hold button",
     ChallengeType.SHAKE to "Shake",
-    ChallengeType.JAPANESE to "日本語 quiz"
+    ChallengeType.JAPANESE to "日本語 quiz",
+    ChallengeType.WALKING to "Walking"
 )
 
 @Composable
@@ -101,6 +109,13 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
     val scope = rememberCoroutineScope()
     var showAnkiImport by remember { mutableStateOf(false) }
     var editingAnki by remember { mutableStateOf<com.asa.alarm.data.AnkiDeck?>(null) }
+    var showChallengePicker by remember { mutableStateOf(false) }
+
+    fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
     val audio = remember { context.getSystemService(AudioManager::class.java) }
     var alarmVol by remember { mutableIntStateOf(audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: 0) }
@@ -277,72 +292,124 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
         }
 
         SectionHeader("Dismiss challenge")
+        Row(
+            Modifier.fillMaxWidth().clickable { showChallengePicker = true }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Challenges")
+                Text(
+                    state.settings.challenges.joinToString(", ") { CHALLENGE_LABELS[it] ?: it.name },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Text(
             "One comes up at random each time.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChallengeType.entries.forEach { type ->
-                FilterChip(
-                    selected = type in state.settings.challenges,
-                    onClick = {
-                        vm.updateSettings { s ->
-                            val list = if (type in s.challenges) s.challenges - type else s.challenges + type
-                            s.copy(challenges = if (list.isEmpty()) s.challenges else list)
+
+        if (showChallengePicker) {
+            AlertDialog(
+                onDismissRequest = { showChallengePicker = false },
+                title = { Text("Dismiss challenges") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        ChallengeType.entries.forEach { type ->
+                            val selected = type in state.settings.challenges
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = selected,
+                                    onCheckedChange = { on ->
+                                        if (on && type == ChallengeType.WALKING && !hasLocationPermission()) {
+                                            locationLauncher.launch(
+                                                arrayOf(
+                                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                                )
+                                            )
+                                        }
+                                        vm.updateSettings { s ->
+                                            val list = if (on) s.challenges + type else s.challenges - type
+                                            s.copy(challenges = if (list.isEmpty()) s.challenges else list.distinct())
+                                        }
+                                    }
+                                )
+                                Text(CHALLENGE_LABELS[type] ?: type.name)
+                            }
                         }
-                    },
-                    label = { Text(CHALLENGE_LABELS[type] ?: type.name) }
-                )
-            }
-        }
-        if (ChallengeType.JAPANESE in state.settings.challenges) {
-            Spacer(Modifier.height(16.dp))
-            Text("Japanese quiz", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            SettingRow("Level") {
-                FilterChip(selected = state.settings.japaneseLevel == "N5", onClick = { vm.updateSettings { it.copy(japaneseLevel = "N5") } }, label = { Text("N5") })
-                Spacer(Modifier.width(8.dp))
-                FilterChip(selected = state.settings.japaneseLevel == "N4", onClick = { vm.updateSettings { it.copy(japaneseLevel = "N4") } }, label = { Text("N4") })
-            }
-            SettingRow("Questions per dismiss") {
-                TextButton(onClick = { vm.updateSettings { it.copy(japaneseQuestions = (it.japaneseQuestions - 1).coerceAtLeast(1)) } }) { Text("−") }
-                Text("${state.settings.japaneseQuestions}")
-                TextButton(onClick = { vm.updateSettings { it.copy(japaneseQuestions = (it.japaneseQuestions + 1).coerceAtMost(5)) } }) { Text("+") }
-            }
-            SettingRow("Source") {
-                FilterChip(selected = state.settings.japaneseSource == "BUILTIN", onClick = { vm.updateSettings { it.copy(japaneseSource = "BUILTIN") } }, label = { Text("Built-in") })
-                Spacer(Modifier.width(8.dp))
-                FilterChip(selected = state.settings.japaneseSource == "ANKI", onClick = { vm.updateSettings { it.copy(japaneseSource = "ANKI") } }, label = { Text("My Anki deck") })
-            }
-            SettingRow("Reverse quiz (meaning → word)") {
-                Switch(checked = state.settings.japaneseReverse, onCheckedChange = { on -> vm.updateSettings { it.copy(japaneseReverse = on) } })
-            }
-            Spacer(Modifier.height(8.dp))
-            Text("Anki decks", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            state.ankiDecks.forEach { deck ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(deck.name)
-                        Text(
-                            "${deck.cards.size} cards · ${if (deck.mode == "CHOICE") "Multiple choice" else "Type answer"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (ChallengeType.WALKING in state.settings.challenges && !hasLocationPermission()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Walking needs location permission to count your distance.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(onClick = {
+                                locationLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            }) { Text("Allow location") }
+                        }
+                        if (ChallengeType.JAPANESE in state.settings.challenges) {
+                            Spacer(Modifier.height(16.dp))
+                            Text("Japanese quiz", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            SettingRow("Level") {
+                                FilterChip(selected = state.settings.japaneseLevel == "N5", onClick = { vm.updateSettings { it.copy(japaneseLevel = "N5") } }, label = { Text("N5") })
+                                Spacer(Modifier.width(8.dp))
+                                FilterChip(selected = state.settings.japaneseLevel == "N4", onClick = { vm.updateSettings { it.copy(japaneseLevel = "N4") } }, label = { Text("N4") })
+                            }
+                            SettingRow("Questions per dismiss") {
+                                TextButton(onClick = { vm.updateSettings { it.copy(japaneseQuestions = (it.japaneseQuestions - 1).coerceAtLeast(1)) } }) { Text("−") }
+                                Text("${state.settings.japaneseQuestions}")
+                                TextButton(onClick = { vm.updateSettings { it.copy(japaneseQuestions = (it.japaneseQuestions + 1).coerceAtMost(5)) } }) { Text("+") }
+                            }
+                            SettingRow("Source") {
+                                FilterChip(selected = state.settings.japaneseSource == "BUILTIN", onClick = { vm.updateSettings { it.copy(japaneseSource = "BUILTIN") } }, label = { Text("Built-in") })
+                                Spacer(Modifier.width(8.dp))
+                                FilterChip(selected = state.settings.japaneseSource == "ANKI", onClick = { vm.updateSettings { it.copy(japaneseSource = "ANKI") } }, label = { Text("My Anki deck") })
+                            }
+                            SettingRow("Reverse quiz (meaning → word)") {
+                                Switch(checked = state.settings.japaneseReverse, onCheckedChange = { on -> vm.updateSettings { it.copy(japaneseReverse = on) } })
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text("Anki decks", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            state.ankiDecks.forEach { deck ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(deck.name)
+                                        Text(
+                                            "${deck.cards.size} cards · ${if (deck.mode == "CHOICE") "Multiple choice" else "Type answer"}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (state.settings.ankiDeckId == deck.id) {
+                                        Text("Active", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                    } else {
+                                        TextButton(onClick = { vm.updateSettings { it.copy(ankiDeckId = deck.id, japaneseSource = "ANKI") } }) { Text("Use") }
+                                    }
+                                    TextButton(onClick = { showChallengePicker = false; editingAnki = deck; showAnkiImport = true }) { Text("Edit") }
+                                    TextButton(onClick = {
+                                        vm.deleteAnkiDeck(deck.id)
+                                        if (state.settings.ankiDeckId == deck.id) vm.updateSettings { it.copy(ankiDeckId = null) }
+                                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                                }
+                            }
+                            OutlinedButton(onClick = { showChallengePicker = false; editingAnki = null; showAnkiImport = true }) { Text("Import Anki deck…") }
+                        }
                     }
-                    if (state.settings.ankiDeckId == deck.id) {
-                        Text("Active", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                    } else {
-                        TextButton(onClick = { vm.updateSettings { it.copy(ankiDeckId = deck.id, japaneseSource = "ANKI") } }) { Text("Use") }
-                    }
-                    TextButton(onClick = { editingAnki = deck; showAnkiImport = true }) { Text("Edit") }
-                    TextButton(onClick = {
-                        vm.deleteAnkiDeck(deck.id)
-                        if (state.settings.ankiDeckId == deck.id) vm.updateSettings { it.copy(ankiDeckId = null) }
-                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showChallengePicker = false }) { Text("Done") }
                 }
-            }
-            OutlinedButton(onClick = { editingAnki = null; showAnkiImport = true }) { Text("Import Anki deck…") }
+            )
         }
 
         SectionHeader("Saved times")

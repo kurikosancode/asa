@@ -1,17 +1,25 @@
 package com.asa.alarm.ui
 
+import android.Manifest
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -60,6 +68,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asa.alarm.alarm.AlarmReceiver
 import com.asa.alarm.alarm.AlarmService
@@ -240,6 +249,7 @@ private fun ChallengeContent(challenge: Challenge, onSolved: () -> Unit) {
         }
         ChallengeType.HOLD -> HoldChallenge(challenge.holdSeconds, onSolved)
         ChallengeType.SHAKE -> ShakeChallenge(challenge.shakeCount, onSolved)
+        ChallengeType.WALKING -> WalkingChallenge(challenge.walkMeters, onSolved)
     }
 }
 
@@ -416,6 +426,104 @@ private fun TextChallenge(
             Spacer(Modifier.height(8.dp))
             Text("Not quite - try again", color = Color(0xFFFF6B6B))
         }
+    }
+}
+
+@Composable
+private fun WalkingChallenge(targetMeters: Int, onSolved: () -> Unit) {
+    val context = LocalContext.current
+
+    fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    var granted by remember { mutableStateOf(hasLocationPermission()) }
+    var walked by remember { mutableFloatStateOf(0f) }
+    var hasFix by remember { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result -> granted = result.values.any { it } }
+
+    DisposableEffect(granted) {
+        val lm = if (granted) context.getSystemService(LocationManager::class.java) else null
+        if (lm == null) {
+            onDispose { }
+        } else {
+            var last: Location? = null
+            val listener = object : LocationListener {
+                override fun onLocationChanged(loc: Location) {
+                    val prev = last
+                    if (prev != null) {
+                        val d = prev.distanceTo(loc)
+                        // Ignore GPS jitter (<2m) and teleports (>50m in one update).
+                        if (d in 2f..50f) walked += d
+                    }
+                    last = loc
+                    hasFix = true
+                }
+
+                override fun onProviderEnabled(provider: String) = Unit
+                override fun onProviderDisabled(provider: String) = Unit
+            }
+            val provider = when {
+                lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+                lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+                else -> LocationManager.GPS_PROVIDER
+            }
+            try {
+                // Seed only from a fresh fix so a stale last-known can't fake distance.
+                lm.getLastKnownLocation(provider)
+                    ?.takeIf { it.time > System.currentTimeMillis() - 10_000 }
+                    ?.let { last = it }
+                lm.requestLocationUpdates(provider, 1000L, 2f, listener, Looper.getMainLooper())
+            } catch (e: SecurityException) {
+                granted = false
+            } catch (e: IllegalArgumentException) {
+                // Provider unavailable right now; UI stays on "finding location".
+            }
+            onDispose { lm.removeUpdates(listener) }
+        }
+    }
+
+    LaunchedEffect(walked) {
+        if (hasFix && walked >= targetMeters) onSolved()
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Walk", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (hasFix) "${walked.toInt()}m / ${targetMeters}m" else "Finding location…",
+            fontSize = 40.sp,
+            color = Color.White,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            when {
+                !granted -> "Location permission needed to track your walk"
+                !hasFix -> "Keep walking — getting your position"
+                else -> "Keep walking to dismiss"
+            },
+            color = Color.White.copy(alpha = 0.55f)
+        )
+        if (!granted) {
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = {
+                permissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            }) { Text("Allow location") }
+        }
+        Spacer(Modifier.height(20.dp))
+        LinearProgressIndicator(
+            progress = { (walked / targetMeters).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(0.7f)
+        )
     }
 }
 

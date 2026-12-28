@@ -52,7 +52,7 @@ data class SavedTime(
 )
 
 @Serializable
-enum class ChallengeType { PHRASE, MATH, HOLD, SHAKE, JAPANESE }
+enum class ChallengeType { PHRASE, MATH, HOLD, SHAKE, JAPANESE, WALKING }
 
 @Serializable
 data class OneOffAlarm(

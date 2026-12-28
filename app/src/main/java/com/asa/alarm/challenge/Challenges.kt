@@ -22,7 +22,8 @@ data class Challenge(
     val shakeCount: Int = 10,
     val jaQuestions: List<JaWord> = emptyList(),
     val ankiQuestions: List<AnkiQuestion> = emptyList(),
-    val reverse: Boolean = false
+    val reverse: Boolean = false,
+    val walkMeters: Int = 100
 )
 
 val JA_N5 = listOf(
@@ -141,6 +142,7 @@ fun generateChallenge(
         }
         ChallengeType.HOLD -> Challenge(type = type, holdSeconds = 4 + level * 3)
         ChallengeType.SHAKE -> Challenge(type = type, shakeCount = 8 + level * 4)
+        ChallengeType.WALKING -> Challenge(type = type, walkMeters = 50 + level * 25)
         ChallengeType.JAPANESE -> {
             if (ankiCards.isNotEmpty()) {
                 val count = japaneseQuestions.coerceIn(1, 5)
