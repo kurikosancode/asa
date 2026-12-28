@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -259,9 +260,11 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
     val alarms = state.alarms.filter { it.day == day }.sortedBy { it.hour * 60 + it.minute }
 
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
+        Column(Modifier.fillMaxWidth().imePadding()) {
         Column(
             Modifier
-                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
@@ -320,6 +323,7 @@ fun DayEditorSheet(day: Int, state: AppState, vm: MainViewModel, onClose: () -> 
                     )
                 }
             }
+        }
         }
         if (pickerFor != null || adding) {
             TimePickerDialog(
