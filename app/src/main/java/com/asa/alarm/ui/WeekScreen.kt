@@ -75,6 +75,7 @@ import java.time.format.DateTimeFormatter
 fun WeekScreen(state: AppState, vm: MainViewModel, onEditDay: (Int) -> Unit) {
     val strings = LocalStrings.current
     val use24h = state.settings.use24h
+    val context = androidx.compose.ui.platform.LocalContext.current
     var pickingPause by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
@@ -178,6 +179,10 @@ fun WeekScreen(state: AppState, vm: MainViewModel, onEditDay: (Int) -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f).padding(12.dp)
                     )
+                    TextButton(onClick = {
+                        AlarmScheduler.scheduleTest(context, minutes = 0)
+                        vm.updateSettings { it.copy(dismissedMissedMillis = missed.scheduledMillis) }
+                    }) { Text("Ring now") }
                     IconButton(onClick = {
                         vm.updateSettings { it.copy(dismissedMissedMillis = missed.scheduledMillis) }
                     }) {
