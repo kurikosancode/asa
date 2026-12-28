@@ -1,6 +1,8 @@
 package com.asa.alarm.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -106,11 +109,12 @@ fun ProfileEditorSheet(profile: Profile?, vm: MainViewModel, onClose: () -> Unit
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
+        Column(Modifier.fillMaxWidth().imePadding()) {
         Column(
             Modifier
-                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
         ) {
             Text(
                 if (profile == null) "New profile" else "Edit profile",
@@ -147,10 +151,15 @@ fun ProfileEditorSheet(profile: Profile?, vm: MainViewModel, onClose: () -> Unit
                 }
                 HorizontalDivider()
             }
-            Spacer(Modifier.height(16.dp))
-            Row {
-                TextButton(onClick = onClose) { Text("Cancel") }
-                Spacer(Modifier.weight(1f))
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(bottom = 16.dp)
+        ) {
+            TextButton(onClick = onClose) { Text("Cancel") }
+            Spacer(Modifier.weight(1f))
                 Button(
                     enabled = name.isNotBlank(),
                     onClick = {
