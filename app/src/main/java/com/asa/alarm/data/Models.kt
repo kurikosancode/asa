@@ -25,6 +25,21 @@ fun nextDateForDay(day: Int, from: LocalDate): LocalDate {
     return from.plusDays(diff.toLong())
 }
 
+/** Consecutive days with at least one dismissal, ending today (or yesterday if today has none yet). */
+fun wakeStreak(history: List<RingEvent>, today: LocalDate = LocalDate.now()): Int {
+    val days = history.filter { it.kind == RingKind.DISMISSED }
+        .map { java.time.Instant.ofEpochMilli(it.epochMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
+        .toSet()
+    var cursor = today
+    if (cursor !in days) cursor = cursor.minusDays(1)
+    var streak = 0
+    while (cursor in days) {
+        streak++
+        cursor = cursor.minusDays(1)
+    }
+    return streak
+}
+
 @Serializable
 data class AlarmEntry(
     val id: String = newId(),
@@ -52,7 +67,7 @@ data class SavedTime(
 )
 
 @Serializable
-enum class ChallengeType { PHRASE, MATH, HOLD, SHAKE, JAPANESE, WALKING }
+enum class ChallengeType { PHRASE, MATH, HOLD, SHAKE, JAPANESE, WALKING, PHOTO }
 
 @Serializable
 data class OneOffAlarm(
@@ -92,7 +107,12 @@ data class Settings(
     val japaneseSource: String = "BUILTIN",
     val ankiDeckId: String? = null,
     val japaneseReverse: Boolean = false,
-    val walkMeters: Int = 75
+    val walkMeters: Int = 75,
+    val strictMode: Boolean = false,
+    val customPhrase: String = "",
+    val photoRefBase64: String? = null,
+    val pauseFromEpochDay: Long = 0,
+    val pauseUntilEpochDay: Long = 0
 )
 
 @Serializable

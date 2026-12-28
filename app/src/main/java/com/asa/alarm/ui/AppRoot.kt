@@ -184,6 +184,15 @@ private fun EmergencyStopButton() {
     }
 }
 
+private fun brandBatteryTip(): String = when (android.os.Build.MANUFACTURER.lowercase()) {
+    "samsung" -> "Samsung: Settings → Battery → Background usage limits → Never sleeping apps → add Asa."
+    "xiaomi", "redmi", "poco" -> "Xiaomi: Settings → Apps → Asa → Autostart ON, Battery saver → No restrictions."
+    "oppo", "oneplus", "realme" -> "Oppo/OnePlus: Settings → Battery → Asa → Allow background activity."
+    "vivo" -> "Vivo: Settings → Battery → Asa → Allow background power consumption."
+    "huawei", "honor" -> "Huawei: Settings → Battery → Asa → Manage manually, enable autostart."
+    else -> "Tip: set battery to Unrestricted so Android can't delay your alarm (Settings → Apps → Asa → Battery)."
+}
+
 @Composable
 private fun SetupDialog(vm: MainViewModel) {
     val context = LocalContext.current
@@ -202,6 +211,11 @@ private fun SetupDialog(vm: MainViewModel) {
                 PermissionRow("Exact alarms", perms.exactAlarms, "Open settings", perms.openExactAlarmSettings)
                 PermissionRow("Full-screen alarms", perms.fullScreen, "Open settings", perms.openFullScreenSettings)
                 PermissionRow("Battery · Unrestricted", perms.batteryUnrestricted, "Open settings", perms.openBatterySettings)
+                Text(
+                    brandBatteryTip(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = { AlarmScheduler.scheduleTest(context) }) {
                     Text("Test alarm in 1 minute")

@@ -150,7 +150,7 @@ class AlarmService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(if (label.isNotBlank()) label else "Alarm")
             .setContentText(if (snoozeCount > 0) "Snoozed $snoozeCount time(s)" else "Wake up!")
@@ -160,9 +160,8 @@ class AlarmService : Service() {
             .setFullScreenIntent(fullScreen, true)
             .setContentIntent(fullScreen)
             .setOngoing(true)
-            .addAction(0, "Snooze", snooze)
-            .addAction(0, "Stop", stop)
-            .build()
+        if (!state.settings.strictMode) builder.addAction(0, "Snooze", snooze)
+        val notification = builder.addAction(0, "Stop", stop).build()
 
         startForeground(NOTIFICATION_ID, notification)
         acquireWakeLock()

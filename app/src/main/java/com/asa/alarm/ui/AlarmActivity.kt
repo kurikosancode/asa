@@ -5,6 +5,8 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -15,11 +17,13 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -37,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +51,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -168,6 +175,14 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
         fullState.ankiDecks.firstOrNull { it.id == settings.ankiDeckId }?.cards ?: emptyList()
     } else emptyList()
     val ankiMode = fullState.ankiDecks.firstOrNull { it.id == settings.ankiDeckId }?.mode ?: "TYPE"
+    val photoRef = remember(settings.photoRefBase64) {
+        settings.photoRefBase64?.let { encoded ->
+            runCatching {
+                val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+    }
     val challenge = remember(snoozeCount) {
         generateChallenge(
             settings.challenges, snoozeCount, settings.japaneseLevel, settings.japaneseQuestions,
@@ -175,7 +190,9 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
             ankiCards = ankiCards,
             ankiMode = ankiMode,
             japaneseReverse = settings.japaneseReverse,
-            walkBaseMeters = settings.walkMeters
+            walkBaseMeters = settings.walkMeters,
+            customPhrase = settings.customPhrase,
+            hasPhotoRef = settings.photoRefBase64 != null
         )
     }
     var time by remember { mutableStateOf(LocalTime.now()) }
@@ -213,15 +230,17 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
             Spacer(Modifier.height(32.dp))
             Text("To dismiss, complete this:", color = Color.White.copy(alpha = 0.6f))
             Spacer(Modifier.height(12.dp))
-            ChallengeContent(challenge, onSolved = { onDismiss(challenge.type) })
+            ChallengeContent(challenge, photoRef, onSolved = { onDismiss(challenge.type) })
             Spacer(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                settings.snoozePresets.forEach { preset ->
-                    OutlinedButton(
-                        onClick = { onSnooze(preset) },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-                    ) { Text("Snooze $preset min", maxLines = 1, fontSize = 14.sp) }
+            if (!settings.strictMode) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    settings.snoozePresets.forEach { preset ->
+                        OutlinedButton(
+                            onClick = { onSnooze(preset) },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        ) { Text("Snooze $preset min", maxLines = 1, fontSize = 14.sp) }
+                    }
                 }
             }
         }
@@ -229,7 +248,7 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
 }
 
 @Composable
-private fun ChallengeContent(challenge: Challenge, onSolved: () -> Unit) {
+private fun ChallengeContent(challenge: Challenge, photoRef: Bitmap?, onSolved: () -> Unit) {
     when (challenge.type) {
         ChallengeType.PHRASE -> TextChallenge(
             prompt = challenge.prompt,
@@ -251,6 +270,7 @@ private fun ChallengeContent(challenge: Challenge, onSolved: () -> Unit) {
         ChallengeType.HOLD -> HoldChallenge(challenge.holdSeconds, onSolved)
         ChallengeType.SHAKE -> ShakeChallenge(challenge.shakeCount, onSolved)
         ChallengeType.WALKING -> WalkingChallenge(challenge.walkMeters, onSolved)
+        ChallengeType.PHOTO -> PhotoChallenge(photoRef, onSolved)
     }
 }
 
@@ -519,12 +539,50 @@ private fun WalkingChallenge(targetMeters: Int, onSolved: () -> Unit) {
                     )
                 )
             }) { Text("Allow location") }
+            TextButton(onClick = {
+                context.startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:${context.packageName}")
+                    )
+                )
+            }) { Text("Open app settings") }
         }
         Spacer(Modifier.height(20.dp))
         LinearProgressIndicator(
             progress = { (walked / targetMeters).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth(0.7f)
         )
+    }
+}
+
+@Composable
+private fun PhotoChallenge(reference: Bitmap?, onSolved: () -> Unit) {
+    var error by remember { mutableStateOf(false) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
+        if (bmp != null && reference != null) {
+            if (com.asa.alarm.challenge.photoMatches(bmp, reference)) onSolved() else error = true
+        }
+    }
+    // No reference photo (cleared mid-ring): never trap the user.
+    LaunchedEffect(reference) { if (reference == null) onSolved() }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Match the photo", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Spacer(Modifier.height(8.dp))
+        if (reference != null) {
+            Image(
+                bitmap = reference.asImageBitmap(),
+                contentDescription = "Reference photo",
+                modifier = Modifier.fillMaxWidth(0.7f).height(180.dp).clip(RoundedCornerShape(12.dp))
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+        Text(
+            if (error) "Doesn't match — try again" else "Take a photo like the reference",
+            color = if (error) Color(0xFFFF6B6B) else Color.White.copy(alpha = 0.6f)
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = { error = false; cameraLauncher.launch(null) }) { Text("Take photo") }
     }
 }
 

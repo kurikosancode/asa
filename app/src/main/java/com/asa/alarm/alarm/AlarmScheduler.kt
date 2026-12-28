@@ -51,6 +51,7 @@ object AlarmScheduler {
         for (offset in 1..3) {
             val date = now.toLocalDate().minusDays(offset.toLong())
             if (state.skips.any { it.epochDay == date.toEpochDay() }) continue
+            if (isPausedOn(state, date)) continue
             val day = date.dayOfWeek.value - 1
             state.alarms.filter { it.day == day && it.enabled }.forEach { alarm ->
                 val dueMillis = millis(date.atTime(alarm.hour, alarm.minute))
@@ -64,11 +65,19 @@ object AlarmScheduler {
         return null
     }
 
+    /** True when alarms are paused (vacation) on [date]. Ranges are epoch days, inclusive both ends. */
+    fun isPausedOn(state: AppState, date: LocalDate): Boolean {
+        val from = state.settings.pauseFromEpochDay
+        val until = state.settings.pauseUntilEpochDay
+        return from > 0 && until >= from && date.toEpochDay() in from..until
+    }
+
     fun nextAlarm(state: AppState, now: LocalDateTime = LocalDateTime.now()): NextAlarm? {
-        for (offset in 0..8) {
+        for (offset in 0..62) {
             val date = now.toLocalDate().plusDays(offset.toLong())
             val day = date.dayOfWeek.value - 1
             if (state.skips.any { it.day == day && it.epochDay == date.toEpochDay() }) continue
+            if (isPausedOn(state, date)) continue
             val candidates = state.alarms
                 .filter { it.day == day && it.enabled }
                 .map { NextAlarm(it, date.atTime(it.hour, it.minute)) }
@@ -98,6 +107,7 @@ object AlarmScheduler {
         val next = nextEffective(state)
         val targetMillis = next?.let { millis(it.time) } ?: 0L
         logScheduled(state, next, targetMillis)
+        scheduleNightlyCheck(context)
         val trigger = if (next == null) {
             PendingIntent.getBroadcast(context, 1, AlarmReceiver.intent(context, "", "", 0), flags())
         } else {
@@ -157,6 +167,23 @@ object AlarmScheduler {
         )
         try {
             am.setAlarmClock(AlarmManager.AlarmClockInfo(millis(time), showIntent(context)), trigger)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /** Daily 3am self-check: re-arms the next alarm in case anything cleared it, and posts the Sunday summary. */
+    fun scheduleNightlyCheck(context: Context) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val now = LocalDateTime.now()
+        var target = now.toLocalDate().atTime(3, 0)
+        if (!target.isAfter(now)) target = target.plusDays(1)
+        val trigger = PendingIntent.getBroadcast(
+            context, 6,
+            Intent(context, BootReceiver::class.java).setAction(BootReceiver.ACTION_NIGHTLY_CHECK),
+            flags()
+        )
+        try {
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(millis(target), showIntent(context)), trigger)
         } catch (_: SecurityException) {
         }
     }

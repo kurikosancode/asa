@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.util.Base64
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -38,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,7 +79,8 @@ private val CHALLENGE_LABELS = mapOf(
     ChallengeType.HOLD to "Hold button",
     ChallengeType.SHAKE to "Shake",
     ChallengeType.JAPANESE to "日本語 quiz",
-    ChallengeType.WALKING to "Walking"
+    ChallengeType.WALKING to "Walking",
+    ChallengeType.PHOTO to "Photo match"
 )
 
 @Composable
@@ -141,6 +145,16 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+
+    val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
+        bmp?.let { bitmap ->
+            val scaled = Bitmap.createScaledBitmap(bitmap, 256, 256, true)
+            val stream = java.io.ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 80, stream)
+            val encoded = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+            vm.updateSettings { it.copy(photoRefBase64 = encoded) }
+        }
+    }
 
     val audio = remember { context.getSystemService(AudioManager::class.java) }
     var alarmVol by remember { mutableIntStateOf(audio?.getStreamVolume(AudioManager.STREAM_ALARM) ?: 0) }
@@ -288,6 +302,9 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
                                 )
                             }
                         }
+                        SettingRow("Strict mode (no snooze)") {
+                            Switch(checked = state.settings.strictMode, onCheckedChange = { on -> vm.updateSettings { it.copy(strictMode = on) } })
+                        }
                     }
                 },
                 confirmButton = { TextButton(onClick = { showSnoozePicker = false }) { Text("Done") } }
@@ -388,6 +405,17 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
                                 Text(CHALLENGE_LABELS[type] ?: type.name)
                             }
                         }
+                        if (ChallengeType.PHRASE in state.settings.challenges) {
+                            Spacer(Modifier.height(16.dp))
+                            Text("Typing phrase", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            OutlinedTextField(
+                                value = state.settings.customPhrase,
+                                onValueChange = { value -> vm.updateSettings { s -> s.copy(customPhrase = value.take(80)) } },
+                                label = { Text("Your phrase (blank = random)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                            )
+                        }
                         if (ChallengeType.WALKING in state.settings.challenges && !hasLocationPermission()) {
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -464,6 +492,25 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
                                 }
                             }
                             OutlinedButton(onClick = { showChallengePicker = false; editingAnki = null; showAnkiImport = true }) { Text("Import Anki deck…") }
+                        }
+                        if (ChallengeType.PHOTO in state.settings.challenges) {
+                            Spacer(Modifier.height(16.dp))
+                            Text("Photo match", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (state.settings.photoRefBase64 != null) "Reference photo set."
+                                else "No reference photo yet — photo match needs one (falls back to typing phrase until set).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { photoLauncher.launch(null) }) {
+                                    Text(if (state.settings.photoRefBase64 != null) "Retake reference" else "Set reference photo")
+                                }
+                                if (state.settings.photoRefBase64 != null) {
+                                    TextButton(onClick = { vm.updateSettings { it.copy(photoRefBase64 = null) } }) { Text("Clear") }
+                                }
+                            }
                         }
                     }
                 },

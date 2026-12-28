@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Asa</string>
+    <string name="shortcut_nap20_short">Nap 20 min</string>
+    <string name="shortcut_nap20_long">Nap alarm in 20 minutes</string>
+    <string name="shortcut_nap60_short">Nap 1 hour</string>
+    <string name="shortcut_nap60_long">Nap alarm in 1 hour</string>
+    <string name="shortcut_test_short">Test alarm</string>
+    <string name="shortcut_test_long">Test alarm in 1 minute</string>
 </resources>

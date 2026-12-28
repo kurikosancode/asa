@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="nap20"
+        android:enabled="true"
+        android:icon="@drawable/ic_asa"
+        android:shortcutShortLabel="@string/shortcut_nap20_short"
+        android:shortcutLongLabel="@string/shortcut_nap20_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.asa.alarm"
+            android:targetClass="com.asa.alarm.MainActivity">
+            <extra android:name="shortcut" android:value="nap20" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="nap60"
+        android:enabled="true"
+        android:icon="@drawable/ic_asa"
+        android:shortcutShortLabel="@string/shortcut_nap60_short"
+        android:shortcutLongLabel="@string/shortcut_nap60_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.asa.alarm"
+            android:targetClass="com.asa.alarm.MainActivity">
+            <extra android:name="shortcut" android:value="nap60" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="test"
+        android:enabled="true"
+        android:icon="@drawable/ic_asa"
+        android:shortcutShortLabel="@string/shortcut_test_short"
+        android:shortcutLongLabel="@string/shortcut_test_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.asa.alarm"
+            android:targetClass="com.asa.alarm.MainActivity">
+            <extra android:name="shortcut" android:value="test" />
+        </intent>
+    </shortcut>
+</shortcuts>

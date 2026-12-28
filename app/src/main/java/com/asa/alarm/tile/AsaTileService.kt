@@ -32,11 +32,20 @@ class AsaTileService : TileService() {
         val now = System.currentTimeMillis()
         val existing = AlarmScheduler.nextOneOff(state, now)
         if (existing != null) {
+            // Cycle 20m -> 1h -> 2h -> cancel
+            val next = when (existing.label) {
+                "Nap 20m" -> 60L to "Nap 1h"
+                "Nap 1h" -> 120L to "Nap 2h"
+                else -> null
+            }
             RepoHolder.repo.removeOneOff(existing.id)
+            if (next != null) {
+                RepoHolder.repo.addOneOff(now + next.first * 60 * 1000L, next.second)
+            }
             AlarmScheduler.reschedule(this, RepoHolder.repo.state.value)
         } else {
             val target = now + 20 * 60 * 1000L
-            RepoHolder.repo.addOneOff(target, "Nap")
+            RepoHolder.repo.addOneOff(target, "Nap 20m")
             AlarmScheduler.reschedule(this, RepoHolder.repo.state.value)
         }
         updateTile()
@@ -56,7 +65,7 @@ class AsaTileService : TileService() {
                     .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
                 tile.state = Tile.STATE_ACTIVE
                 tile.label = "Nap alarm"
-                tile.subtitle = "Rings ${timeText(t.hour, t.minute, state.settings.use24h)} · tap to cancel"
+                tile.subtitle = "Rings ${timeText(t.hour, t.minute, state.settings.use24h)} · tap to change"
             } else {
                 tile.state = Tile.STATE_INACTIVE
                 tile.label = "Nap alarm"

@@ -1,7 +1,9 @@
 package com.asa.alarm.challenge
 
+import android.graphics.Bitmap
 import com.asa.alarm.data.AnkiCard
 import com.asa.alarm.data.ChallengeType
+import kotlin.math.abs
 import kotlin.random.Random
 
 data class JaWord(val kana: String, val romaji: String, val meaning: String)
@@ -123,17 +125,26 @@ fun generateChallenge(
     ankiCards: List<AnkiCard> = emptyList(),
     ankiMode: String = "TYPE",
     japaneseReverse: Boolean = false,
-    walkBaseMeters: Int = 75
+    walkBaseMeters: Int = 75,
+    customPhrase: String = "",
+    hasPhotoRef: Boolean = false
 ): Challenge {
-    val type = if (types.isEmpty()) ChallengeType.PHRASE else types.random()
+    var type = if (types.isEmpty()) ChallengeType.PHRASE else types.random()
+    // Photo match needs a reference photo; fall back to phrase instead of trapping the user.
+    if (type == ChallengeType.PHOTO && !hasPhotoRef) type = ChallengeType.PHRASE
     val uncapped = snoozeCount + 1
     val level = if (mercyRule) uncapped.coerceAtMost(3) else uncapped
     return when (type) {
         ChallengeType.PHRASE -> {
-            val words = PHRASES.random().split(" ")
-            val count = (3 + level * 2).coerceAtMost(words.size)
-            val phrase = words.take(count).joinToString(" ")
-            Challenge(type = type, prompt = phrase, answer = phrase)
+            val custom = customPhrase.trim()
+            if (custom.isNotBlank()) {
+                Challenge(type = type, prompt = custom, answer = custom)
+            } else {
+                val words = PHRASES.random().split(" ")
+                val count = (3 + level * 2).coerceAtMost(words.size)
+                val phrase = words.take(count).joinToString(" ")
+                Challenge(type = type, prompt = phrase, answer = phrase)
+            }
         }
         ChallengeType.MATH -> {
             val a = Random.nextInt(3, 7 + level * 2)
@@ -144,6 +155,7 @@ fun generateChallenge(
         ChallengeType.HOLD -> Challenge(type = type, holdSeconds = 4 + level * 3)
         ChallengeType.SHAKE -> Challenge(type = type, shakeCount = 8 + level * 4)
         ChallengeType.WALKING -> Challenge(type = type, walkMeters = walkBaseMeters + (level - 1) * 25)
+        ChallengeType.PHOTO -> Challenge(type = type)
         ChallengeType.JAPANESE -> {
             if (ankiCards.isNotEmpty()) {
                 val count = japaneseQuestions.coerceIn(1, 5)
@@ -166,6 +178,22 @@ fun generateChallenge(
             }
         }
     }
+}
+
+/** Rough photo similarity: mean per-pixel luminance difference on 32x32 downscales. */
+fun photoMatches(candidate: Bitmap, reference: Bitmap): Boolean {
+    val size = 32
+    val a = Bitmap.createScaledBitmap(candidate, size, size, true)
+    val b = Bitmap.createScaledBitmap(reference, size, size, true)
+    val pa = IntArray(size * size)
+    val pb = IntArray(size * size)
+    a.getPixels(pa, 0, size, 0, 0, size, size)
+    b.getPixels(pb, 0, size, 0, 0, size, size)
+    fun lum(c: Int): Double =
+        0.299 * ((c shr 16) and 0xFF) + 0.587 * ((c shr 8) and 0xFF) + 0.114 * (c and 0xFF)
+    var total = 0.0
+    for (i in pa.indices) total += abs(lum(pa[i]) - lum(pb[i]))
+    return total / pa.size <= 28.0
 }
 
 fun normalizeRomaji(text: String): String {
