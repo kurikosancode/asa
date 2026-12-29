@@ -123,6 +123,7 @@ class AlarmService : Service() {
         label = intent?.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty()
         snoozeCount = intent?.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, 0) ?: 0
         val scheduledAt = intent?.getLongExtra(AlarmReceiver.EXTRA_SCHEDULED_AT, 0L) ?: 0L
+        val scheduledElapsed = intent?.getLongExtra(AlarmReceiver.EXTRA_SCHEDULED_ELAPSED, 0L) ?: 0L
         oneOffId = intent?.getStringExtra(AlarmReceiver.EXTRA_ONEOFF_ID)
 
         val state = runBlocking { RepoHolder.repo.awaitLoaded() }
@@ -167,8 +168,15 @@ class AlarmService : Service() {
         acquireWakeLock()
         AlarmRingState.set(RingingInfo(label = label, snoozeCount = snoozeCount, entryId = entryId, oneOffId = oneOffId))
         val lateDetail = if (scheduledAt > 0L) {
-            val lateSec = (System.currentTimeMillis() - scheduledAt) / 1000
-            if (lateSec > 2) "Fired ${lateSec}s late" else "Fired on time"
+            val wallLate = (System.currentTimeMillis() - scheduledAt) / 1000
+            val elapsedLate = if (scheduledElapsed > 0)
+                (android.os.SystemClock.elapsedRealtime() - scheduledElapsed) / 1000 else -1
+            when {
+                wallLate <= 2 -> "Fired on time"
+                // Wall clock jumped (network time/USB correction) but elapsed time was on schedule.
+                elapsedLate in 0..60 && wallLate > 60 -> "Fired on time (clock corrected ${wallLate - elapsedLate}s)"
+                else -> "Fired ${wallLate}s late (elapsed ${elapsedLate}s)"
+            }
         } else "Fired"
         RepoHolder.repo.recordEvent(
             RingEvent(

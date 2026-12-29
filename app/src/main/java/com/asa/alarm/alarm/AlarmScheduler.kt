@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import com.asa.alarm.MainActivity
 import com.asa.alarm.data.AlarmEntry
 import com.asa.alarm.data.AppState
@@ -99,26 +100,48 @@ object AlarmScheduler {
         val targetMillis = next?.let { millis(it.time) } ?: 0L
         logScheduled(state, next, targetMillis)
         scheduleNightlyCheck(context)
-        val trigger = if (next == null) {
-            PendingIntent.getBroadcast(context, 1, AlarmReceiver.intent(context, "", "", 0), flags())
-        } else {
-            PendingIntent.getBroadcast(
-                context, 1,
-                AlarmReceiver.intent(context, next.entry.id, next.entry.label, 0, targetMillis, next.oneOffId),
-                flags()
-            )
-        }
+        val entryId = next?.entry?.id ?: ""
+        val label = next?.entry?.label ?: ""
+        val scheduledElapsed = elapsedFor(targetMillis)
+        fun trigger(code: Int, guard: Boolean = false) = PendingIntent.getBroadcast(
+            context, code,
+            AlarmReceiver.intent(
+                context, entryId, label, 0, targetMillis, next?.oneOffId,
+                scheduledElapsed = scheduledElapsed, isGuard = guard
+            ),
+            flags()
+        )
+        val mainTrigger = trigger(1)
+        val backupTrigger = trigger(7)
+        val guardTrigger = trigger(8, guard = true)
 
         if (next == null) {
-            am.cancel(trigger)
+            am.cancel(mainTrigger)
+            am.cancel(backupTrigger)
+            am.cancel(guardTrigger)
             return
         }
         try {
-            am.setAlarmClock(AlarmManager.AlarmClockInfo(targetMillis, showIntent(context)), trigger)
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(targetMillis, showIntent(context)), mainTrigger)
         } catch (_: SecurityException) {
             // Exact-alarm permission missing; user can grant it in Settings.
         }
+        // Backup path: some OEM firmware (e.g. Infinix XOS) defers setAlarmClock
+        // delivery in deep sleep; an independent exact alarm often gets through.
+        try {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetMillis, backupTrigger)
+        } catch (_: SecurityException) {
+        }
+        // Guard: if neither alarm fired by target+90s, ring anyway.
+        try {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetMillis + 90_000L, guardTrigger)
+        } catch (_: SecurityException) {
+        }
     }
+
+    /** Elapsed-realtime deadline matching [targetMillis], immune to wall-clock jumps. */
+    private fun elapsedFor(targetMillis: Long): Long =
+        if (targetMillis > 0) SystemClock.elapsedRealtime() + (targetMillis - System.currentTimeMillis()) else 0L
 
     fun scheduleTest(context: Context, minutes: Int = 1) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
