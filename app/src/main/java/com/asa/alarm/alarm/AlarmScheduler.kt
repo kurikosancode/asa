@@ -121,20 +121,39 @@ object AlarmScheduler {
             am.cancel(guardTrigger)
             return
         }
+        // All three on setAlarmClock: on XOS, setExactAndAllowWhileIdle is just as
+        // deferrable, but each setAlarmClock is an independent kernel alarm.
         try {
             am.setAlarmClock(AlarmManager.AlarmClockInfo(targetMillis, showIntent(context)), mainTrigger)
         } catch (_: SecurityException) {
             // Exact-alarm permission missing; user can grant it in Settings.
         }
-        // Backup path: some OEM firmware (e.g. Infinix XOS) defers setAlarmClock
-        // delivery in deep sleep; an independent exact alarm often gets through.
         try {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetMillis, backupTrigger)
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(targetMillis, showIntent(context)), backupTrigger)
         } catch (_: SecurityException) {
         }
-        // Guard: if neither alarm fired by target+90s, ring anyway.
+        // Guard: if neither fired by target+90s, ring anyway.
         try {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetMillis + 90_000L, guardTrigger)
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(targetMillis + 90_000L, showIntent(context)), guardTrigger)
+        } catch (_: SecurityException) {
+        }
+        schedulePreWake(context, targetMillis)
+    }
+
+    /** Poke 3 min before the alarm: wakes the CPU and holds a wake lock for 5 min across the target,
+     *  so deferred delivery can't slide past it (XOS deep-sleep workaround). */
+    fun schedulePreWake(context: Context, targetMillis: Long) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        if (targetMillis <= 0) return
+        val wakeAt = targetMillis - 180_000L
+        if (wakeAt <= System.currentTimeMillis()) return
+        val trigger = PendingIntent.getBroadcast(
+            context, 9,
+            Intent(context, BootReceiver::class.java).setAction(BootReceiver.ACTION_PREWAKE),
+            flags()
+        )
+        try {
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(wakeAt, showIntent(context)), trigger)
         } catch (_: SecurityException) {
         }
     }

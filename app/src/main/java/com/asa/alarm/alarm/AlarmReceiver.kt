@@ -32,8 +32,11 @@ class AlarmReceiver : BroadcastReceiver() {
             .putExtra(EXTRA_IS_GUARD, isGuard)
             .putExtra(EXTRA_SCHEDULED_ELAPSED, scheduledElapsed)
         // Duplicate-delivery guard: on OEMs that defer alarms, main + backup +
-        // guard can all arrive at once; only the first should ring/log.
+        // guard can all arrive at once; only the first should ring/log. Check the
+        // in-memory active ring first (history is written async and races).
         if (scheduledAt > 0) {
+            val active = AlarmRingState.ringing.value
+            if (active != null && active.scheduledAt == scheduledAt) return
             val nowWall = System.currentTimeMillis()
             val dup = RepoHolder.repo.state.value.history.any {
                 it.kind == RingKind.RING_STARTED && it.scheduledAtMillis == scheduledAt &&

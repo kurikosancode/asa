@@ -41,6 +41,9 @@ class AlarmService : Service() {
     private var oneOffId: String? = null
     private var ringingStartedAt: Long = 0L
     private var dismissedSuccessfully: Boolean = false
+    private var activeScheduledAt: Long = 0L
+    private var activeEntryId: String = ""
+    @Volatile private var ringStartInFlight: Boolean = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -119,6 +122,21 @@ class AlarmService : Service() {
     private fun startAlarm(intent: Intent?) {
         endingExpected = false
         ringingStartedAt = System.currentTimeMillis()
+        // Single-ring guarantee: late main+backup+guard deliveries all land within
+        // milliseconds; only the first starts a new ring, the rest are refreshed
+        // into the same ongoing ring (no new challenge, no double log).
+        val incomingScheduledAt = intent?.getLongExtra(AlarmReceiver.EXTRA_SCHEDULED_AT, 0L) ?: 0L
+        val incomingId = intent?.getStringExtra(AlarmReceiver.EXTRA_ID).orEmpty()
+        val isDuplicateRing = activeScheduledAt > 0L && incomingScheduledAt == activeScheduledAt && incomingId == activeEntryId
+        if (isDuplicateRing) {
+            AlarmRingState.set(RingingInfo(label = label, snoozeCount = snoozeCount, entryId = entryId, oneOffId = oneOffId))
+            return
+        }
+        // Claim the ring synchronously, before any async work, so a second
+        // delivery arriving during startup is deduped instead of racing.
+        ringStartInFlight = true
+        activeScheduledAt = incomingScheduledAt
+        activeEntryId = incomingId
         entryId = intent?.getStringExtra(AlarmReceiver.EXTRA_ID).orEmpty()
         label = intent?.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty()
         snoozeCount = intent?.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, 0) ?: 0
@@ -166,7 +184,7 @@ class AlarmService : Service() {
 
         startForeground(NOTIFICATION_ID, notification)
         acquireWakeLock()
-        AlarmRingState.set(RingingInfo(label = label, snoozeCount = snoozeCount, entryId = entryId, oneOffId = oneOffId))
+        AlarmRingState.set(RingingInfo(label = label, snoozeCount = snoozeCount, entryId = entryId, oneOffId = oneOffId, scheduledAt = scheduledAt))
         val lateDetail = if (scheduledAt > 0L) {
             val wallLate = (System.currentTimeMillis() - scheduledAt) / 1000
             val elapsedLate = if (scheduledElapsed > 0)
@@ -191,6 +209,7 @@ class AlarmService : Service() {
         val resolvedSound = AlarmScheduler.resolveSoundUri(state, entryId)
         playSound(resolvedSound, state.settings.rampVolume)
         if (state.settings.vibrate) startVibration()
+        ringStartInFlight = false
     }
 
     private fun createChannel() {
@@ -313,6 +332,9 @@ class AlarmService : Service() {
         player = null
         vibrator?.cancel()
         vibrator = null
+        activeScheduledAt = 0L
+        activeEntryId = ""
+        ringStartInFlight = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         AlarmScheduler.reschedule(applicationContext, RepoHolder.repo.state.value)
         super.onDestroy()

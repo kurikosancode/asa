@@ -111,11 +111,13 @@ class AlarmActivity : ComponentActivity() {
         }
         val label = intent.getStringExtra(AlarmReceiver.EXTRA_LABEL).orEmpty()
         val snoozeCount = intent.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_COUNT, 0)
+        val scheduledAt = intent.getLongExtra(AlarmReceiver.EXTRA_SCHEDULED_AT, 0L)
         setContent {
             AsaTheme(dark = true) {
                 AlarmScreen(
                     label = label,
                     snoozeCount = snoozeCount,
+                    ringKey = scheduledAt,
                     onSnooze = { minutes ->
                         snooze(minutes)
                         finish()
@@ -168,7 +170,7 @@ class AlarmActivity : ComponentActivity() {
 }
 
 @Composable
-fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDismiss: (ChallengeType) -> Unit) {
+fun AlarmScreen(label: String, snoozeCount: Int, ringKey: Long = 0L, onSnooze: (Int?) -> Unit, onDismiss: (ChallengeType) -> Unit) {
     val fullState = RepoHolder.repo.state.collectAsStateWithLifecycle().value
     val settings = fullState.settings
     val ankiCards = if (settings.japaneseSource == "ANKI") {
@@ -183,7 +185,7 @@ fun AlarmScreen(label: String, snoozeCount: Int, onSnooze: (Int?) -> Unit, onDis
             }.getOrNull()
         }
     }
-    val challenge = remember(snoozeCount) {
+    val challenge = remember(snoozeCount, ringKey) {
         generateChallenge(
             settings.challenges, snoozeCount, settings.japaneseLevel, settings.japaneseQuestions,
             mercyRule = settings.mercyRule,

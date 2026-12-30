@@ -7,7 +7,8 @@ data class RingingInfo(
     val label: String = "",
     val snoozeCount: Int = 0,
     val entryId: String = "",
-    val oneOffId: String? = null
+    val oneOffId: String? = null,
+    val scheduledAt: Long = 0L
 )
 
 /** In-process signal that an alarm is currently ringing, so the main UI can show a stop control. */

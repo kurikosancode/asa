@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.asa.alarm.MainActivity
 import com.asa.alarm.data.AppState
@@ -18,6 +19,14 @@ import java.time.LocalDate
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_PREWAKE) {
+            // Hold the CPU awake across the alarm window so it can't defer.
+            runCatching {
+                val pm = context.getSystemService(PowerManager::class.java)
+                pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "asa:prewake")?.acquire(5 * 60 * 1000L)
+            }
+            return
+        }
         val isNightly = intent.action == ACTION_NIGHTLY_CHECK
         if (isNightly ||
             intent.action == Intent.ACTION_BOOT_COMPLETED ||
@@ -64,6 +73,7 @@ class BootReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_NIGHTLY_CHECK = "com.asa.alarm.NIGHTLY_CHECK"
+        const val ACTION_PREWAKE = "com.asa.alarm.PREWAKE"
         private const val SUMMARY_CHANNEL = "summary_channel"
     }
 }
