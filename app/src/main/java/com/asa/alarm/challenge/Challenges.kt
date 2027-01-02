@@ -125,7 +125,7 @@ fun generateChallenge(
     ankiCards: List<AnkiCard> = emptyList(),
     ankiMode: String = "TYPE",
     japaneseReverse: Boolean = false,
-    walkBaseMeters: Int = 75,
+    walkBaseMeters: Int = 50,
     customPhrase: String = "",
     hasPhotoRef: Boolean = false
 ): Challenge {

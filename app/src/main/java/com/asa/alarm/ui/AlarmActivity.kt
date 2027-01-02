@@ -521,8 +521,9 @@ private fun WalkingChallenge(targetMeters: Int, onSolved: () -> Unit) {
         }
     }
 
-    // Step counter works indoors. On Android 10+ some OEMs gate it behind
-    // ACTIVITY_RECOGNITION; absence or denial must be visible, not silent.
+    // Steps: hardware counter first, accelerometer fallback second. The accel
+    // path needs no permission at all, which matters on OEMs that gate the
+    // counter behind ACTIVITY_RECOGNITION.
     var stepPermissionGranted by remember {
         mutableStateOf(
             Build.VERSION.SDK_INT < 29 ||
@@ -531,28 +532,47 @@ private fun WalkingChallenge(targetMeters: Int, onSolved: () -> Unit) {
     }
     DisposableEffect(Unit) {
         val sm = context.getSystemService(SensorManager::class.java)
-        val sensor = sm?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
-        if (sensor == null) {
-            stepSensorMissing = true
-            onDispose { }
-        } else {
-            var baseline: Float? = null
-            val listener = object : SensorEventListener {
-                override fun onSensorChanged(event: SensorEvent) {
-                    val total = event.values[0]
-                    val base = baseline
-                    if (base == null) {
-                        baseline = total
-                    } else {
-                        // ~0.75m per step; only count forward progress.
-                        stepsWalked = ((total - base).coerceAtLeast(0f) * 0.75f)
-                    }
-                }
-
-                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        val counter = sm?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        val accel = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        var baseline: Float? = null
+        val counterListener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val total = event.values[0]
+                val base = baseline
+                if (base == null) baseline = total
+                else stepsWalked = maxOf(stepsWalked, (total - base).coerceAtLeast(0f) * 0.75f)
             }
-            sm?.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
-            onDispose { sm?.unregisterListener(listener) }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        // Accelerometer step detector: magnitude crossing a walking threshold with cooldown.
+        var lastStepAt = 0L
+        var accelSteps = 0f
+        val accelListener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val x = event.values[0]; val y = event.values[1]; val z = event.values[2]
+                val mag = kotlin.math.sqrt(x * x + y * y + z * z) - SensorManager.GRAVITY_EARTH
+                val now = System.currentTimeMillis()
+                if (mag > 2.5f && now - lastStepAt > 300L) {
+                    lastStepAt = now
+                    accelSteps += 0.75f
+                    stepsWalked = maxOf(stepsWalked, accelSteps)
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        var usingCounter = false
+        if (counter != null && sm.registerListener(counterListener, counter, SensorManager.SENSOR_DELAY_UI)) {
+            usingCounter = true
+        }
+        if (!usingCounter && accel != null) {
+            sm.registerListener(accelListener, accel, SensorManager.SENSOR_DELAY_UI)
+        }
+        if (counter == null && accel == null) stepSensorMissing = true
+        onDispose {
+            sm?.unregisterListener(counterListener)
+            sm?.unregisterListener(accelListener)
         }
     }
     val stepPermLauncher = rememberLauncherForActivityResult(
