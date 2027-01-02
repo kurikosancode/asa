@@ -12,8 +12,8 @@ android {
         applicationId = "com.asa.alarm"
         minSdk = 26
         targetSdk = 34
-        versionCode = 16
-        versionName = "1.4.6"
+        versionCode = 17
+        versionName = "1.4.7"
     }
 
     buildTypes {
