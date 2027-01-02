@@ -11,12 +11,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Looper
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -192,7 +188,7 @@ fun AlarmScreen(label: String, snoozeCount: Int, ringKey: Long = 0L, onSnooze: (
             ankiCards = ankiCards,
             ankiMode = ankiMode,
             japaneseReverse = settings.japaneseReverse,
-            walkBaseMeters = settings.walkMeters,
+            walkBaseSteps = settings.walkSteps,
             customPhrase = settings.customPhrase,
             hasPhotoRef = settings.photoRefBase64 != null
         )
@@ -264,7 +260,7 @@ private fun ChallengeContent(challenge: Challenge, photoRef: Bitmap?, onSolved: 
         }
         ChallengeType.HOLD -> HoldChallenge(challenge.holdSeconds, onSolved)
         ChallengeType.SHAKE -> ShakeChallenge(challenge.shakeCount, onSolved)
-        ChallengeType.WALKING -> WalkingChallenge(challenge.walkMeters, onSolved)
+        ChallengeType.WALKING -> WalkingChallenge(challenge.walkSteps, onSolved)
         ChallengeType.PHOTO -> PhotoChallenge(photoRef, onSolved)
     }
 }
@@ -446,149 +442,107 @@ private fun TextChallenge(
 }
 
 @Composable
-private fun WalkingChallenge(targetMeters: Int, onSolved: () -> Unit) {
+private fun WalkingChallenge(targetSteps: Int, onSolved: () -> Unit) {
     val context = LocalContext.current
 
-    fun hasLocationPermission(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-    var granted by remember { mutableStateOf(hasLocationPermission()) }
-    var walked by remember { mutableFloatStateOf(0f) }
-    var hasFix by remember { mutableStateOf(false) }
-    var locationOff by remember { mutableStateOf(false) }
-    var stepsWalked by remember { mutableFloatStateOf(0f) }
-    var stepSensorMissing by remember { mutableStateOf(false) }
-    var stepPermNeeded by remember { mutableStateOf(false) }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result -> granted = result.values.any { it } }
-
-    DisposableEffect(granted) {
-        val lm = if (granted) context.getSystemService(LocationManager::class.java) else null
-        if (lm == null) {
-            onDispose { }
-        } else {
-            var last: Location? = null
-            val listener = object : LocationListener {
-                override fun onLocationChanged(loc: Location) {
-                    val prev = last
-                    if (prev != null) {
-                        val d = prev.distanceTo(loc)
-                        // Ignore GPS jitter (<2m) and teleports (>50m in one update).
-                        if (d in 2f..50f) walked += d
-                    }
-                    last = loc
-                    hasFix = true
-                    locationOff = false
-                }
-
-                override fun onProviderEnabled(provider: String) {
-                    locationOff = false
-                }
-
-                override fun onProviderDisabled(provider: String) {
-                    // Re-check: another provider may still be live.
-                    locationOff = !lm.allProviders.any { lm.isProviderEnabled(it) }
-                }
-            }
-            fun tryRegister(provider: String): Boolean = try {
-                lm.getLastKnownLocation(provider)?.let { last = it }
-                lm.requestLocationUpdates(provider, 2000L, 1f, listener, Looper.getMainLooper())
-                true
-            } catch (e: SecurityException) {
-                false
-            } catch (e: IllegalArgumentException) {
-                false
-            }
-            // Register on every provider we can: requesting GPS alone while only
-            // Approximate permission was granted throws SecurityException on many
-            // OEMs (Infinix included), which previously left the screen stuck.
-            var anyProvider = false
-            for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
-                if (lm.isProviderEnabled(p) && tryRegister(p)) anyProvider = true
-            }
-            if (!anyProvider) {
-                // All providers disabled right now (Location toggle off): keep the
-                // listener registered so turning Location on mid-ring starts fixes.
-                for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
-                    tryRegister(p)
-                }
-                locationOff = true
-            }
-            onDispose { lm.removeUpdates(listener) }
-        }
-    }
-
-    // Steps: hardware counter first, accelerometer fallback second. The accel
-    // path needs no permission at all, which matters on OEMs that gate the
-    // counter behind ACTIVITY_RECOGNITION.
+    var steps by remember { mutableIntStateOf(0) }
+    var stepSourceMissing by remember { mutableStateOf(false) }
     var stepPermissionGranted by remember {
         mutableStateOf(
             Build.VERSION.SDK_INT < 29 ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) ==
+                PackageManager.PERMISSION_GRANTED
         )
     }
+
+    // Indoor-first step counting: pacing around a room counts, no GPS or travel
+    // needed. All available sources run together; progress is the max of them,
+    // so a silently-gated source cannot freeze the counter at zero.
     DisposableEffect(Unit) {
         val sm = context.getSystemService(SensorManager::class.java)
         val counter = sm?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        val detector = sm?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
         val accel = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        var baseline: Float? = null
-        val counterListener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) {
-                val total = event.values[0]
-                val base = baseline
-                if (base == null) baseline = total
-                else stepsWalked = maxOf(stepsWalked, (total - base).coerceAtLeast(0f) * 0.75f)
+        if (counter == null && detector == null && accel == null) {
+            stepSourceMissing = true
+            onDispose { }
+        } else {
+            var counterSteps = 0
+            var detectorSteps = 0
+            var accelSteps = 0
+            fun refreshSteps() {
+                steps = maxOf(counterSteps, detectorSteps, accelSteps)
             }
 
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-        }
-        // Accelerometer step detector: magnitude crossing a walking threshold with cooldown.
-        var lastStepAt = 0L
-        var accelSteps = 0f
-        val accelListener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) {
-                val x = event.values[0]; val y = event.values[1]; val z = event.values[2]
-                val mag = kotlin.math.sqrt(x * x + y * y + z * z) - SensorManager.GRAVITY_EARTH
-                val now = System.currentTimeMillis()
-                if (mag > 2.5f && now - lastStepAt > 300L) {
-                    lastStepAt = now
-                    accelSteps += 0.75f
-                    stepsWalked = maxOf(stepsWalked, accelSteps)
+            var baseline: Float? = null
+            val counterListener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    val total = event.values[0]
+                    val base = baseline
+                    if (base == null) {
+                        baseline = total
+                    } else {
+                        counterSteps = (total - base).coerceAtLeast(0f).toInt()
+                        refreshSteps()
+                    }
                 }
-            }
 
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-        }
-        var usingCounter = false
-        if (counter != null && sm.registerListener(counterListener, counter, SensorManager.SENSOR_DELAY_UI)) {
-            usingCounter = true
-        }
-        if (!usingCounter && accel != null) {
-            sm.registerListener(accelListener, accel, SensorManager.SENSOR_DELAY_UI)
-        }
-        if (counter == null && accel == null) stepSensorMissing = true
-        onDispose {
-            sm?.unregisterListener(counterListener)
-            sm?.unregisterListener(accelListener)
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }
+            var lastDetectorStepAt = 0L
+            val detectorListener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    val now = System.currentTimeMillis()
+                    if (event.values.isNotEmpty() && event.values[0] > 0f && now - lastDetectorStepAt > 250L) {
+                        lastDetectorStepAt = now
+                        detectorSteps++
+                        refreshSteps()
+                    }
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }
+            var lastAccelStepAt = 0L
+            val accelListener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    val x = event.values[0]
+                    val y = event.values[1]
+                    val z = event.values[2]
+                    val magnitude = sqrt(x * x + y * y + z * z) - SensorManager.GRAVITY_EARTH
+                    val now = System.currentTimeMillis()
+                    if (magnitude > 2.5f && now - lastAccelStepAt > 300L) {
+                        lastAccelStepAt = now
+                        accelSteps++
+                        refreshSteps()
+                    }
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }
+            if (counter != null) sm.registerListener(counterListener, counter, SensorManager.SENSOR_DELAY_UI)
+            if (detector != null) sm.registerListener(detectorListener, detector, SensorManager.SENSOR_DELAY_UI)
+            if (accel != null) sm.registerListener(accelListener, accel, SensorManager.SENSOR_DELAY_UI)
+            onDispose {
+                sm?.unregisterListener(counterListener)
+                sm?.unregisterListener(detectorListener)
+                sm?.unregisterListener(accelListener)
+            }
         }
     }
+
     val stepPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { ok -> stepPermissionGranted = ok }
 
-    val totalWalked = maxOf(walked, stepsWalked)
-    LaunchedEffect(totalWalked) {
-        if ((hasFix && walked >= targetMeters) || stepsWalked >= targetMeters) onSolved()
+    LaunchedEffect(steps) {
+        if (steps >= targetSteps) onSolved()
     }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Walk", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Spacer(Modifier.height(8.dp))
         Text(
-            "${totalWalked.toInt()}m / ${targetMeters}m",
+            "$steps / $targetSteps steps",
             fontSize = 40.sp,
             color = Color.White,
             fontWeight = FontWeight.Bold
@@ -596,37 +550,15 @@ private fun WalkingChallenge(targetMeters: Int, onSolved: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Text(
             when {
-                stepSensorMissing && !hasFix -> "No GPS fix and no step sensor on this device — turn Location on and go outside."
-                locationOff && !hasFix -> "Location is off — turn on Location (steps still count if supported)."
-                !granted -> "Counting steps. Grant location for GPS distance too."
-                !hasFix -> "Finding GPS… keep walking (steps count in the meantime)."
+                stepSourceMissing -> "No step sensor found on this device."
+                steps == 0 -> "Start walking — pace around your room"
                 else -> "Keep walking to dismiss"
             },
             color = Color.White.copy(alpha = 0.55f)
         )
-        if (stepSensorMissing && !hasFix) {
+        if (stepSourceMissing) {
             Spacer(Modifier.height(12.dp))
             Button(onClick = {
-                context.startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-            }) { Text("Open location settings") }
-        }
-        if (!hasFix && Build.VERSION.SDK_INT >= 29 && !stepPermissionGranted && !stepSensorMissing) {
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { stepPermLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
-                Text("Allow step counting")
-            }
-        }
-        if (!granted) {
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = {
-                permissionLauncher.launch(
-                    arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                    )
-                )
-            }) { Text("Allow location") }
-            TextButton(onClick = {
                 context.startActivity(
                     Intent(
                         android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -635,9 +567,20 @@ private fun WalkingChallenge(targetMeters: Int, onSolved: () -> Unit) {
                 )
             }) { Text("Open app settings") }
         }
+        if (Build.VERSION.SDK_INT >= 29 && !stepPermissionGranted && !stepSourceMissing) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = { stepPermLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
+                Text("Allow step counting")
+            }
+            Text(
+                "Motion sensors already count; allowing this improves accuracy.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.55f)
+            )
+        }
         Spacer(Modifier.height(20.dp))
         LinearProgressIndicator(
-            progress = { (totalWalked / targetMeters).coerceIn(0f, 1f) },
+            progress = { (steps.toFloat() / targetSteps).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth(0.7f)
         )
     }

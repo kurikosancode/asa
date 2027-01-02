@@ -20,18 +20,18 @@ class ChallengesTest {
 
     @Test
     fun walkingScalesWithSnoozesAndMercyCap() {
-        val first = generateChallenge(listOf(ChallengeType.WALKING), snoozeCount = 0, walkBaseMeters = 75)
-        assertEquals(75, first.walkMeters)
-        val second = generateChallenge(listOf(ChallengeType.WALKING), snoozeCount = 1, walkBaseMeters = 75)
-        assertEquals(100, second.walkMeters)
+        val first = generateChallenge(listOf(ChallengeType.WALKING), snoozeCount = 0, walkBaseSteps = 70)
+        assertEquals(70, first.walkSteps)
+        val second = generateChallenge(listOf(ChallengeType.WALKING), snoozeCount = 1, walkBaseSteps = 70)
+        assertEquals(85, second.walkSteps)
         val capped = generateChallenge(
-            listOf(ChallengeType.WALKING), snoozeCount = 9, walkBaseMeters = 75, mercyRule = true
+            listOf(ChallengeType.WALKING), snoozeCount = 9, walkBaseSteps = 70, mercyRule = true
         )
-        assertEquals(125, capped.walkMeters)
+        assertEquals(100, capped.walkSteps)
         val uncapped = generateChallenge(
-            listOf(ChallengeType.WALKING), snoozeCount = 5, walkBaseMeters = 75, mercyRule = false
+            listOf(ChallengeType.WALKING), snoozeCount = 5, walkBaseSteps = 70, mercyRule = false
         )
-        assertEquals(200, uncapped.walkMeters)
+        assertEquals(145, uncapped.walkSteps)
     }
 
     @Test

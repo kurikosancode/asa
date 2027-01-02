@@ -140,11 +140,10 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
     var showStatsPicker by remember { mutableStateOf(false) }
     var showBackupPicker by remember { mutableStateOf(false) }
 
-    fun hasLocationPermission(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    fun hasActivityRecognitionPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
 
-    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    val activityRecognitionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
         bmp?.let { bitmap ->
@@ -388,13 +387,8 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
                                 Checkbox(
                                     checked = selected,
                                     onCheckedChange = { on ->
-                                        if (on && type == ChallengeType.WALKING && !hasLocationPermission()) {
-                                            locationLauncher.launch(
-                                                arrayOf(
-                                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                                                )
-                                            )
+                                        if (on && type == ChallengeType.WALKING && !hasActivityRecognitionPermission()) {
+                                            activityRecognitionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
                                         }
                                         vm.updateSettings { s ->
                                             val list = if (on) s.challenges + type else s.challenges - type
@@ -416,32 +410,27 @@ fun SettingsScreen(state: AppState, vm: MainViewModel) {
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                             )
                         }
-                        if (ChallengeType.WALKING in state.settings.challenges && !hasLocationPermission()) {
+                        if (ChallengeType.WALKING in state.settings.challenges && !hasActivityRecognitionPermission()) {
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                "Walking needs location permission to count your distance.",
+                                "Step counting works without it; allowing Activity recognition can improve accuracy.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             OutlinedButton(onClick = {
-                                locationLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION
-                                    )
-                                )
-                            }) { Text("Allow location") }
+                                activityRecognitionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                            }) { Text("Allow step counting") }
                         }
                         if (ChallengeType.WALKING in state.settings.challenges) {
                             Spacer(Modifier.height(16.dp))
                             Text("Walking", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            SettingRow("Base distance") {
-                                TextButton(onClick = { vm.updateSettings { it.copy(walkMeters = (it.walkMeters - 25).coerceAtLeast(25)) } }) { Text("−") }
-                                Text("${state.settings.walkMeters}m")
-                                TextButton(onClick = { vm.updateSettings { it.copy(walkMeters = (it.walkMeters + 25).coerceAtMost(500)) } }) { Text("+") }
+                            SettingRow("Base steps") {
+                                TextButton(onClick = { vm.updateSettings { it.copy(walkSteps = (it.walkSteps - 5).coerceAtLeast(10)) } }) { Text("−") }
+                                Text("${state.settings.walkSteps} steps")
+                                TextButton(onClick = { vm.updateSettings { it.copy(walkSteps = (it.walkSteps + 5).coerceAtMost(500)) } }) { Text("+") }
                             }
                             Text(
-                                "Grows by 25m with each snooze (mercy rule caps it).",
+                                "Counts steps while pacing around your room — no GPS needed. Grows by 15 steps with each snooze (mercy rule caps it).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

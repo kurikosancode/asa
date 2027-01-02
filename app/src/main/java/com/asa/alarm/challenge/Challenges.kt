@@ -25,7 +25,7 @@ data class Challenge(
     val jaQuestions: List<JaWord> = emptyList(),
     val ankiQuestions: List<AnkiQuestion> = emptyList(),
     val reverse: Boolean = false,
-    val walkMeters: Int = 100
+    val walkSteps: Int = 70
 )
 
 val JA_N5 = listOf(
@@ -125,7 +125,7 @@ fun generateChallenge(
     ankiCards: List<AnkiCard> = emptyList(),
     ankiMode: String = "TYPE",
     japaneseReverse: Boolean = false,
-    walkBaseMeters: Int = 50,
+    walkBaseSteps: Int = 70,
     customPhrase: String = "",
     hasPhotoRef: Boolean = false
 ): Challenge {
@@ -154,7 +154,7 @@ fun generateChallenge(
         }
         ChallengeType.HOLD -> Challenge(type = type, holdSeconds = 4 + level * 3)
         ChallengeType.SHAKE -> Challenge(type = type, shakeCount = 8 + level * 4)
-        ChallengeType.WALKING -> Challenge(type = type, walkMeters = walkBaseMeters + (level - 1) * 25)
+        ChallengeType.WALKING -> Challenge(type = type, walkSteps = walkBaseSteps + (level - 1) * 15)
         ChallengeType.PHOTO -> Challenge(type = type)
         ChallengeType.JAPANESE -> {
             if (ankiCards.isNotEmpty()) {

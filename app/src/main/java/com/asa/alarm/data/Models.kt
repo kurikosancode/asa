@@ -107,7 +107,7 @@ data class Settings(
     val japaneseSource: String = "BUILTIN",
     val ankiDeckId: String? = null,
     val japaneseReverse: Boolean = false,
-    val walkMeters: Int = 50,
+    val walkSteps: Int = 70,
     val strictMode: Boolean = false,
     val customPhrase: String = "",
     val photoRefBase64: String? = null
